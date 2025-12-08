@@ -1,0 +1,7 @@
+{
+  "name": "LifeVault Legacy",
+  "description": "A secure digital vault for life's most important documents, featuring AI-powered OCR, expiry tracking, UK Will generation, and a Dead Man's Switch for legacy assurance.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}

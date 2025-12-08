@@ -1,0 +1,75 @@
+import React, { useState, useEffect } from 'react';
+import Layout from './components/Layout';
+import Vault from './components/Vault';
+import DeadManSwitch from './components/DeadManSwitch';
+import WillWizard from './components/WillWizard';
+import Dashboard from './components/Dashboard';
+import { AppView, DocumentData, DeadManSwitchConfig, DocType } from './types';
+
+// Mock initial data
+const INITIAL_DOCS: DocumentData[] = [];
+const INITIAL_CONFIG: DeadManSwitchConfig = {
+  checkInFrequencyDays: 30,
+  lastCheckIn: Date.now(),
+  nextOfKin: [],
+  isActive: true,
+  messageToKin: ""
+};
+
+const App = () => {
+  const [currentView, setCurrentView] = useState<AppView>(AppView.DASHBOARD);
+  const [documents, setDocuments] = useState<DocumentData[]>(() => {
+    const saved = localStorage.getItem('lv_documents');
+    return saved ? JSON.parse(saved) : INITIAL_DOCS;
+  });
+  
+  const [dmsConfig, setDmsConfig] = useState<DeadManSwitchConfig>(() => {
+    const saved = localStorage.getItem('lv_config');
+    return saved ? JSON.parse(saved) : INITIAL_CONFIG;
+  });
+
+  // Persistence effects
+  useEffect(() => {
+    localStorage.setItem('lv_documents', JSON.stringify(documents));
+  }, [documents]);
+
+  useEffect(() => {
+    localStorage.setItem('lv_config', JSON.stringify(dmsConfig));
+  }, [dmsConfig]);
+
+  const addDocument = (doc: DocumentData) => {
+    setDocuments(prev => [doc, ...prev]);
+    setCurrentView(AppView.VAULT); // Switch to vault to see it
+  };
+
+  const deleteDocument = (id: string) => {
+    if(confirm("Are you sure you want to permanently delete this document?")) {
+        setDocuments(prev => prev.filter(d => d.id !== id));
+    }
+  };
+
+  const daysUntilCheckIn = Math.floor(dmsConfig.checkInFrequencyDays - (Date.now() - dmsConfig.lastCheckIn) / (1000 * 60 * 60 * 24));
+
+  const renderView = () => {
+    switch (currentView) {
+      case AppView.DASHBOARD:
+        return <Dashboard documents={documents} daysUntilCheckIn={daysUntilCheckIn} setView={setCurrentView} />;
+      case AppView.VAULT:
+        return <Vault documents={documents} onAddDocument={addDocument} onDeleteDocument={deleteDocument} />;
+      case AppView.DEAD_MAN_SWITCH:
+        return <DeadManSwitch config={dmsConfig} onUpdateConfig={setDmsConfig} />;
+      case AppView.WILL_WIZARD:
+        return <WillWizard />;
+      default:
+        return <div className="text-white">View not found</div>;
+    }
+  };
+
+  return (
+    <Layout currentView={currentView} setView={setCurrentView}>
+      {renderView()}
+    </Layout>
+  );
+};
+
+export default App;

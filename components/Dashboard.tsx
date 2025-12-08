@@ -1,0 +1,75 @@
+import React from 'react';
+import { DocumentData } from '../types';
+import { FileText, HeartPulse, AlertTriangle, ShieldCheck } from './Icons';
+
+interface DashboardProps {
+    documents: DocumentData[];
+    daysUntilCheckIn: number;
+    setView: (view: any) => void;
+}
+
+const Dashboard: React.FC<DashboardProps> = ({ documents, daysUntilCheckIn, setView }) => {
+    const expiringSoon = documents.filter(doc => doc.expiryDate && new Date(doc.expiryDate) < new Date(Date.now() + 30 * 24 * 60 * 60 * 1000));
+    
+    return (
+        <div className="max-w-6xl mx-auto space-y-8">
+            <header className="mb-8">
+                <h1 className="text-3xl font-bold text-white">Welcome Back, User</h1>
+                <p className="text-slate-400">Your legacy is secure. Here is your daily briefing.</p>
+            </header>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="bg-gradient-to-br from-blue-900/40 to-slate-900 border border-blue-500/20 p-6 rounded-2xl shadow-xl">
+                    <div className="flex items-center justify-between mb-4">
+                        <h3 className="text-lg font-medium text-blue-200">Vault Status</h3>
+                        <ShieldCheck className="text-emerald-400 w-6 h-6" />
+                    </div>
+                    <div className="text-4xl font-bold text-white mb-1">{documents.length}</div>
+                    <div className="text-sm text-slate-400">Secure Documents Stored</div>
+                </div>
+
+                <div className="bg-gradient-to-br from-red-900/40 to-slate-900 border border-red-500/20 p-6 rounded-2xl shadow-xl cursor-pointer hover:border-red-500/40 transition" onClick={() => setView('dead_man_switch')}>
+                    <div className="flex items-center justify-between mb-4">
+                        <h3 className="text-lg font-medium text-red-200">Dead Man Switch</h3>
+                        <HeartPulse className="text-red-400 w-6 h-6" />
+                    </div>
+                    <div className="text-4xl font-bold text-white mb-1">{daysUntilCheckIn}</div>
+                    <div className="text-sm text-slate-400">Days until protocol activation</div>
+                </div>
+
+                <div className="bg-gradient-to-br from-amber-900/40 to-slate-900 border border-amber-500/20 p-6 rounded-2xl shadow-xl">
+                    <div className="flex items-center justify-between mb-4">
+                        <h3 className="text-lg font-medium text-amber-200">Attention Needed</h3>
+                        <AlertTriangle className="text-amber-400 w-6 h-6" />
+                    </div>
+                    <div className="text-4xl font-bold text-white mb-1">{expiringSoon.length}</div>
+                    <div className="text-sm text-slate-400">Documents expiring soon</div>
+                </div>
+            </div>
+
+            {expiringSoon.length > 0 && (
+                <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6">
+                    <h3 className="text-xl font-semibold text-white mb-4">Upcoming Expirations</h3>
+                    <div className="space-y-3">
+                        {expiringSoon.map(doc => (
+                            <div key={doc.id} className="flex items-center justify-between p-4 bg-slate-900 rounded-xl border border-slate-800">
+                                <div className="flex items-center gap-3">
+                                    <div className="p-2 bg-slate-800 rounded-lg">
+                                        <FileText className="text-slate-400" />
+                                    </div>
+                                    <div>
+                                        <h4 className="font-medium text-white">{doc.title}</h4>
+                                        <p className="text-xs text-slate-400">Expires: {doc.expiryDate}</p>
+                                    </div>
+                                </div>
+                                <button className="text-sm text-blue-400 hover:text-blue-300">Renew</button>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+export default Dashboard;
