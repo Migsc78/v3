@@ -13,6 +13,7 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
   const [isUploading, setIsUploading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [selectedDoc, setSelectedDoc] = useState<DocumentData | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -130,9 +131,13 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
             return (
             <div key={doc.id} className="group bg-slate-800/50 border border-slate-700/50 hover:border-blue-500/50 rounded-2xl p-5 transition-all duration-300 hover:shadow-xl hover:shadow-blue-900/10 flex flex-col h-full">
                 <div className="flex justify-between items-start mb-4">
-                    <div className="p-2 bg-slate-700/50 rounded-lg text-blue-400">
+                    <button 
+                        onClick={() => setSelectedDoc(doc)}
+                        className="p-2 bg-slate-700/50 rounded-lg text-blue-400 hover:bg-slate-600 hover:text-white transition cursor-pointer"
+                        title="View Details"
+                    >
                         <FileText className="w-6 h-6" />
-                    </div>
+                    </button>
                     {(isExpiringSoon || isExpired) && (
                         <span className={`text-xs font-bold px-2 py-1 rounded-full ${isExpired ? 'bg-red-500/20 text-red-400' : 'bg-amber-500/20 text-amber-400'}`}>
                             {isExpired ? 'EXPIRED' : 'EXPIRING SOON'}
@@ -143,7 +148,10 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
                 <h3 className="text-lg font-semibold text-white mb-1 truncate">{doc.title}</h3>
                 <p className="text-xs text-slate-400 uppercase tracking-wider mb-3">{doc.type}</p>
                 
-                <div className="relative h-32 w-full mb-4 rounded-lg overflow-hidden bg-slate-900">
+                <div 
+                    className="relative h-32 w-full mb-4 rounded-lg overflow-hidden bg-slate-900 cursor-pointer"
+                    onClick={() => setSelectedDoc(doc)}
+                >
                     <img src={doc.imageUrl} alt={doc.title} className="object-cover w-full h-full opacity-70 group-hover:opacity-100 transition-opacity" />
                 </div>
 
@@ -157,8 +165,13 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
                 </div>
 
                 <div className="pt-4 border-t border-slate-700/50 flex justify-between items-center mt-auto">
-                    <button onClick={() => onDeleteDocument(doc.id)} className="text-xs text-red-400 hover:text-red-300 transition">Remove</button>
-                    <button className="text-xs bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded transition">View Details</button>
+                    <button onClick={(e) => { e.stopPropagation(); onDeleteDocument(doc.id); }} className="text-xs text-red-400 hover:text-red-300 transition">Remove</button>
+                    <button 
+                        onClick={() => setSelectedDoc(doc)}
+                        className="text-xs bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded transition"
+                    >
+                        View Details
+                    </button>
                 </div>
             </div>
             );
@@ -174,6 +187,93 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
             </div>
         )}
       </div>
+
+      {/* Document Detail Modal */}
+      {selectedDoc && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200" onClick={() => setSelectedDoc(null)}>
+              <div 
+                  className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-5xl max-h-[90vh] overflow-hidden flex flex-col md:flex-row shadow-2xl relative" 
+                  onClick={e => e.stopPropagation()}
+              >
+                  <button 
+                    onClick={() => setSelectedDoc(null)} 
+                    className="absolute top-4 right-4 z-10 p-2 bg-black/50 hover:bg-black/70 rounded-full text-white transition md:hidden"
+                  >
+                      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                  </button>
+
+                  <div className="w-full md:w-1/2 bg-black/50 flex items-center justify-center p-4 border-b md:border-b-0 md:border-r border-slate-800 relative">
+                      <img src={selectedDoc.imageUrl} alt={selectedDoc.title} className="max-w-full max-h-[40vh] md:max-h-[85vh] object-contain shadow-2xl" />
+                  </div>
+                  
+                  <div className="w-full md:w-1/2 flex flex-col h-full bg-slate-900">
+                    <div className="p-8 overflow-y-auto flex-1 custom-scrollbar">
+                        <div className="flex justify-between items-start mb-6">
+                            <div>
+                                <span className="inline-block px-2 py-1 bg-blue-500/10 text-blue-400 text-xs font-bold uppercase tracking-wider rounded mb-2 border border-blue-500/20">{selectedDoc.type}</span>
+                                <h2 className="text-3xl font-bold text-white">{selectedDoc.title}</h2>
+                                <p className="text-slate-500 text-sm mt-1">Added on {new Date(selectedDoc.createdAt).toLocaleDateString()}</p>
+                            </div>
+                            <button onClick={() => setSelectedDoc(null)} className="hidden md:block text-slate-400 hover:text-white transition">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                            </button>
+                        </div>
+
+                        <div className="space-y-8">
+                            {selectedDoc.expiryDate && (
+                                <div className="flex items-center gap-4 bg-slate-800/50 p-4 rounded-xl border border-slate-700">
+                                    <div className="p-3 bg-slate-800 rounded-lg">
+                                        <AlertTriangle className="text-amber-400 w-6 h-6" />
+                                    </div>
+                                    <div>
+                                        <span className="text-sm text-slate-400 block">Expiration Date</span>
+                                        <span className="text-lg text-white font-mono font-bold">{selectedDoc.expiryDate}</span>
+                                    </div>
+                                </div>
+                            )}
+
+                            <div>
+                                <h3 className="text-sm font-semibold text-slate-300 mb-3 uppercase tracking-wide flex items-center gap-2">
+                                    <FileText className="w-4 h-4 text-blue-400" />
+                                    AI Summary
+                                </h3>
+                                <div className="bg-slate-800/30 p-4 rounded-xl border border-slate-700/50">
+                                    <p className="text-slate-300 leading-relaxed text-lg">{selectedDoc.summary}</p>
+                                </div>
+                            </div>
+
+                            {selectedDoc.extractedText && (
+                                <div>
+                                    <h3 className="text-sm font-semibold text-slate-300 mb-3 uppercase tracking-wide">Raw Extracted Data</h3>
+                                    <div className="bg-slate-950 p-4 rounded-xl border border-slate-800">
+                                        <pre className="text-xs text-slate-400 font-mono whitespace-pre-wrap leading-relaxed">
+                                            {selectedDoc.extractedText}
+                                        </pre>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                    
+                    <div className="p-6 border-t border-slate-800 bg-slate-900 flex justify-between items-center shrink-0">
+                         <button 
+                            onClick={() => { onDeleteDocument(selectedDoc.id); setSelectedDoc(null); }} 
+                            className="flex items-center gap-2 px-4 py-2 text-red-400 hover:text-red-300 text-sm font-medium hover:bg-red-950/30 rounded-lg transition"
+                        >
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c0 1 1 2 2 2v2"/></svg>
+                            Delete Document
+                        </button>
+                        <button 
+                            onClick={() => setSelectedDoc(null)} 
+                            className="px-6 py-2 bg-white text-slate-900 hover:bg-slate-200 rounded-lg font-bold transition"
+                        >
+                            Done
+                        </button>
+                    </div>
+                  </div>
+              </div>
+          </div>
+      )}
     </div>
   );
 };

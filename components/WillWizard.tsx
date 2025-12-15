@@ -38,111 +38,130 @@ const WillWizard = () => {
   const downloadPDF = () => {
     if (!generatedWill) return;
 
-    const doc = new jsPDF();
-    const pageWidth = doc.internal.pageSize.getWidth();
-    const margin = 20;
-    const maxLineWidth = pageWidth - (margin * 2);
-    let yPosition = 20;
-
-    // Helper to check page break
-    const checkPageBreak = (heightNeeded: number) => {
-        if (yPosition + heightNeeded > doc.internal.pageSize.getHeight() - margin) {
-            doc.addPage();
-            yPosition = 20;
-        }
-    };
-
-    // Set default font
-    doc.setFont("times", "normal");
-    
-    const lines = generatedWill.split('\n');
-
-    lines.forEach((line) => {
-        let text = line.trim();
-        let fontSize = 12;
-        let fontStyle = "normal";
-        let align = "left";
-
-        if (!text) {
-            yPosition += 5; // spacing for empty lines
-            return;
+    try {
+        // Basic check to see if jsPDF loaded correctly
+        if (typeof jsPDF === 'undefined') {
+            throw new Error("PDF generator library not loaded. Please refresh and try again.");
         }
 
-        // Determine styling based on Markdown syntax
-        if (text.startsWith('# ')) {
-            text = text.replace('# ', '').replace(/\*\*/g, '');
-            fontSize = 22;
-            fontStyle = "bold";
-            align = "center";
-            yPosition += 5;
-        } else if (text.startsWith('## ')) {
-            text = text.replace('## ', '').replace(/\*\*/g, '');
-            fontSize = 16;
-            fontStyle = "bold";
-            align = "left";
-            yPosition += 5;
-        } else if (text.startsWith('### ')) {
-            text = text.replace('### ', '').replace(/\*\*/g, '');
-            fontSize = 14;
-            fontStyle = "bold";
-            align = "left";
-            yPosition += 2;
-        } else {
-            // Body text: Remove Markdown bold syntax for clean PDF text
-            text = text.replace(/\*\*/g, '');
-            fontSize = 12;
-            fontStyle = "normal";
-        }
+        const doc = new jsPDF();
+        const pageWidth = doc.internal.pageSize.getWidth();
+        const margin = 20;
+        const maxLineWidth = pageWidth - (margin * 2);
+        let yPosition = 20;
 
-        doc.setFont("times", fontStyle);
-        doc.setFontSize(fontSize);
+        // Helper to check page break
+        const checkPageBreak = (heightNeeded: number) => {
+            if (yPosition + heightNeeded > doc.internal.pageSize.getHeight() - margin) {
+                doc.addPage();
+                yPosition = 20;
+            }
+        };
 
-        // Split text to fit width
-        const splitText = doc.splitTextToSize(text, maxLineWidth);
-        const textHeight = splitText.length * (fontSize * 0.45); // approximate height factor
+        // Set default font to standard supported font
+        doc.setFont("times", "normal");
+        
+        const lines = generatedWill.split('\n');
 
-        checkPageBreak(textHeight + 5);
+        lines.forEach((line) => {
+            let text = line.trim();
+            
+            // Sanitize text: Replace smart quotes and other non-standard chars that break jsPDF default fonts
+            text = text
+                .replace(/[“”]/g, '"')
+                .replace(/[‘’]/g, "'")
+                .replace(/—/g, "-")
+                .replace(/–/g, "-")
+                .replace(/…/g, "...");
 
-        if (align === "center") {
-             doc.text(text, pageWidth / 2, yPosition, { align: "center" });
-        } else {
-             doc.text(splitText, margin, yPosition);
-        }
+            let fontSize = 12;
+            let fontStyle = "normal";
+            let align = "left";
 
-        yPosition += textHeight + (fontSize * 0.3);
-    });
+            if (!text) {
+                yPosition += 5; // spacing for empty lines
+                return;
+            }
 
-    // --- Signature Section ---
-    checkPageBreak(60);
-    yPosition += 15;
-    
-    doc.setFont("times", "bold");
-    doc.setFontSize(14);
-    doc.text("Signatures", margin, yPosition);
-    yPosition += 15;
+            // Determine styling based on Markdown syntax
+            if (text.startsWith('# ')) {
+                text = text.replace('# ', '').replace(/\*\*/g, '');
+                fontSize = 22;
+                fontStyle = "bold";
+                align = "center";
+                yPosition += 5;
+            } else if (text.startsWith('## ')) {
+                text = text.replace('## ', '').replace(/\*\*/g, '');
+                fontSize = 16;
+                fontStyle = "bold";
+                align = "left";
+                yPosition += 5;
+            } else if (text.startsWith('### ')) {
+                text = text.replace('### ', '').replace(/\*\*/g, '');
+                fontSize = 14;
+                fontStyle = "bold";
+                align = "left";
+                yPosition += 2;
+            } else {
+                // Body text: Remove Markdown bold syntax for clean PDF text
+                text = text.replace(/\*\*/g, '');
+                fontSize = 12;
+                fontStyle = "normal";
+            }
 
-    doc.setFont("times", "normal");
-    doc.setFontSize(10);
-    doc.setLineWidth(0.5); // Solid line width
-    
-    // Testator
-    doc.line(margin, yPosition, margin + 70, yPosition); // Solid Line
-    doc.text("Signature of Testator", margin, yPosition + 5);
+            doc.setFont("times", fontStyle);
+            doc.setFontSize(fontSize);
 
-    doc.line(margin + 90, yPosition, margin + 160, yPosition); // Solid Line
-    doc.text("Date", margin + 90, yPosition + 5);
+            // Split text to fit width
+            const splitText = doc.splitTextToSize(text, maxLineWidth);
+            const textHeight = splitText.length * (fontSize * 0.45); // approximate height factor
 
-    yPosition += 30;
-    
-    // Witnesses
-    checkPageBreak(30);
-    doc.line(margin, yPosition, margin + 70, yPosition);
-    doc.text("Witness 1 Signature", margin, yPosition + 5);
+            checkPageBreak(textHeight + 5);
 
-    doc.line(margin + 90, yPosition, margin + 160, yPosition);
-    doc.text("Witness 2 Signature", margin + 90, yPosition + 5);
+            if (align === "center") {
+                doc.text(text, pageWidth / 2, yPosition, { align: "center" });
+            } else {
+                doc.text(splitText, margin, yPosition);
+            }
 
-    doc.save("LifeVault_Last_Will_and_Testament.pdf");
+            yPosition += textHeight + (fontSize * 0.3);
+        });
+
+        // --- Signature Section ---
+        checkPageBreak(60);
+        yPosition += 15;
+        
+        doc.setFont("times", "bold");
+        doc.setFontSize(14);
+        doc.text("Signatures", margin, yPosition);
+        yPosition += 15;
+
+        doc.setFont("times", "normal");
+        doc.setFontSize(10);
+        doc.setLineWidth(0.5); // Solid line width
+        
+        // Testator
+        doc.line(margin, yPosition, margin + 70, yPosition); // Solid Line
+        doc.text("Signature of Testator", margin, yPosition + 5);
+
+        doc.line(margin + 90, yPosition, margin + 160, yPosition); // Solid Line
+        doc.text("Date", margin + 90, yPosition + 5);
+
+        yPosition += 30;
+        
+        // Witnesses
+        checkPageBreak(30);
+        doc.line(margin, yPosition, margin + 70, yPosition);
+        doc.text("Witness 1 Signature", margin, yPosition + 5);
+
+        doc.line(margin + 90, yPosition, margin + 160, yPosition);
+        doc.text("Witness 2 Signature", margin + 90, yPosition + 5);
+
+        doc.save("LifeVault_Last_Will_and_Testament.pdf");
+    } catch (e: any) {
+        console.error("PDF Generation Error:", e);
+        alert(`Could not generate PDF: ${e.message || "Unknown error"}. Check console for details.`);
+    }
   };
 
   const formatBold = (text: string) => {
@@ -194,6 +213,7 @@ const WillWizard = () => {
             <div className="flex gap-3">
                  <button onClick={() => setGeneratedWill(null)} className="px-4 py-2 text-slate-400 hover:text-white transition">Edit Details</button>
                  <button 
+                    type="button"
                     onClick={downloadPDF}
                     className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg shadow-lg shadow-emerald-900/20 font-medium flex items-center gap-2 transition"
                  >
