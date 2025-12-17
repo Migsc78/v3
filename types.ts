@@ -12,7 +12,18 @@ export interface DocumentData {
   id: string;
   title: string;
   type: DocType;
-  expiryDate?: string; // ISO Date YYYY-MM-DD
+  // Structured Fields
+  documentNumber?: string;
+  firstName?: string;
+  surname?: string;
+  dateOfBirth?: string;
+  issueDate?: string;
+  expiryDate?: string;
+  countryOfIssue?: string;
+  nationality?: string;
+  sex?: string;
+  placeOfBirth?: string;
+  // Raw Data
   extractedText: string;
   summary: string;
   imageUrl: string;

@@ -1,281 +1,361 @@
 import React, { useState, useRef } from 'react';
 import { DocumentData, DocType } from '../types';
-import { extractDocumentData } from '../services/geminiService';
+import { extractDocumentData } from '../services/aiService';
 import { Search, Upload, Plus, Camera, AlertTriangle, FileText } from './Icons';
 
 interface VaultProps {
-  documents: DocumentData[];
-  onAddDocument: (doc: DocumentData) => void;
-  onDeleteDocument: (id: string) => void;
+    documents: DocumentData[];
+    onAddDocument: (doc: DocumentData) => void;
+    onDeleteDocument: (id: string) => void;
 }
 
 const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocument }) => {
-  const [isUploading, setIsUploading] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [selectedDoc, setSelectedDoc] = useState<DocumentData | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+    const [isUploading, setIsUploading] = useState(false);
+    const [searchTerm, setSearchTerm] = useState('');
+    const [uploadError, setUploadError] = useState<string | null>(null);
+    const [selectedDoc, setSelectedDoc] = useState<DocumentData | null>(null);
+    const [showRawData, setShowRawData] = useState(false);
+    const [copiedField, setCopiedField] = useState<string | null>(null);
+    const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    setIsUploading(true);
-    setUploadError(null);
-
-    try {
-      // Convert to base64
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        const base64String = reader.result as string;
-        // Remove data URL prefix for Gemini API usually, but sdk handles? 
-        // SDK expects just base64 data usually if using inlineData. 
-        // We will strip the prefix.
-        const base64Data = base64String.split(',')[1];
-        
+    const copyToClipboard = async (value: string, fieldName: string) => {
         try {
-          const extracted = await extractDocumentData(base64Data, file.type);
-          
-          const newDoc: DocumentData = {
-            id: Date.now().toString(),
-            title: extracted.title || "New Document",
-            type: extracted.type || DocType.OTHER,
-            expiryDate: extracted.expiryDate,
-            extractedText: extracted.extractedText || "",
-            summary: extracted.summary || "",
-            imageUrl: base64String, // Keep full string for display
-            createdAt: Date.now()
-          };
-          
-          onAddDocument(newDoc);
+            await navigator.clipboard.writeText(value);
+            setCopiedField(fieldName);
+            setTimeout(() => setCopiedField(null), 2000);
         } catch (err) {
-            console.error(err);
-            setUploadError("Failed to analyze document. Please try again.");
-        } finally {
+            console.error('Failed to copy:', err);
+        }
+    };
+
+    const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+        const file = event.target.files?.[0];
+        if (!file) return;
+
+        setIsUploading(true);
+        setUploadError(null);
+
+        try {
+            // Convert to base64
+            const reader = new FileReader();
+            reader.onloadend = async () => {
+                const base64String = reader.result as string;
+                const base64Data = base64String.split(',')[1];
+
+                try {
+                    const extracted = await extractDocumentData(base64Data, file.type);
+
+                    const newDoc: DocumentData = {
+                        id: Date.now().toString(),
+                        title: extracted.title || "New Document",
+                        type: extracted.type || DocType.OTHER,
+                        // Structured fields
+                        documentNumber: extracted.documentNumber,
+                        firstName: extracted.firstName,
+                        surname: extracted.surname,
+                        dateOfBirth: extracted.dateOfBirth,
+                        issueDate: extracted.issueDate,
+                        expiryDate: extracted.expiryDate,
+                        countryOfIssue: extracted.countryOfIssue,
+                        nationality: extracted.nationality,
+                        sex: extracted.sex,
+                        // Raw data
+                        extractedText: extracted.extractedText || "",
+                        summary: extracted.summary || "",
+                        imageUrl: base64String,
+                        createdAt: Date.now()
+                    };
+
+                    onAddDocument(newDoc);
+                } catch (err) {
+                    console.error(err);
+                    setUploadError("Failed to analyze document. Please try again.");
+                } finally {
+                    setIsUploading(false);
+                }
+            };
+            reader.readAsDataURL(file);
+        } catch (e) {
+            setUploadError("Error reading file.");
             setIsUploading(false);
         }
-      };
-      reader.readAsDataURL(file);
-    } catch (e) {
-      setUploadError("Error reading file.");
-      setIsUploading(false);
-    }
-  };
+    };
 
-  const filteredDocs = documents.filter(doc => 
-    doc.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    doc.extractedText.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    doc.type.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+    const filteredDocs = documents.filter(doc =>
+        doc.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        doc.extractedText.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        doc.type.toLowerCase().includes(searchTerm.toLowerCase())
+    );
 
-  return (
-    <div className="max-w-6xl mx-auto">
-      <header className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
-        <div>
-          <h1 className="text-3xl font-bold text-white mb-2">Secure Vault</h1>
-          <p className="text-slate-400">Manage and protect your critical identification and assets.</p>
-        </div>
-        
-        <div className="flex gap-3">
-          <button 
-            onClick={() => fileInputRef.current?.click()}
-            disabled={isUploading}
-            className={`flex items-center px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-medium transition shadow-lg shadow-blue-900/20 ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}
-          >
-             {isUploading ? (
-                 <span className="animate-pulse">Analyzing...</span>
-             ) : (
-                 <>
-                    <Plus className="w-5 h-5 mr-2" />
-                    <span>Add Document</span>
-                 </>
-             )}
-          </button>
-          <input 
-            type="file" 
-            ref={fileInputRef} 
-            className="hidden" 
-            accept="image/*"
-            onChange={handleFileUpload}
-          />
-        </div>
-      </header>
+    return (
+        <div className="max-w-6xl mx-auto">
+            <header className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
+                <div>
+                    <h1 className="text-3xl font-bold text-white mb-2">Secure Vault</h1>
+                    <p className="text-slate-400">Manage and protect your critical identification and assets.</p>
+                </div>
 
-      {uploadError && (
-          <div className="bg-red-500/10 border border-red-500/50 text-red-400 p-4 rounded-lg mb-6 flex items-center">
-              <AlertTriangle className="w-5 h-5 mr-2" />
-              {uploadError}
-          </div>
-      )}
-
-      {/* Search Bar */}
-      <div className="relative mb-8">
-        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-          <Search className="h-5 w-5 text-slate-500" />
-        </div>
-        <input
-          type="text"
-          className="block w-full pl-10 pr-3 py-3 border border-slate-700 rounded-xl leading-5 bg-slate-800/50 text-slate-300 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm transition shadow-inner"
-          placeholder="Search by name, ID number, content inside documents..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-        />
-      </div>
-
-      {/* Document Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filteredDocs.map(doc => {
-            const isExpiringSoon = doc.expiryDate && new Date(doc.expiryDate) < new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
-            const isExpired = doc.expiryDate && new Date(doc.expiryDate) < new Date();
-
-            return (
-            <div key={doc.id} className="group bg-slate-800/50 border border-slate-700/50 hover:border-blue-500/50 rounded-2xl p-5 transition-all duration-300 hover:shadow-xl hover:shadow-blue-900/10 flex flex-col h-full">
-                <div className="flex justify-between items-start mb-4">
-                    <button 
-                        onClick={() => setSelectedDoc(doc)}
-                        className="p-2 bg-slate-700/50 rounded-lg text-blue-400 hover:bg-slate-600 hover:text-white transition cursor-pointer"
-                        title="View Details"
+                <div className="flex gap-3">
+                    <button
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={isUploading}
+                        className={`flex items-center px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-medium transition shadow-lg shadow-blue-900/20 ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}
                     >
-                        <FileText className="w-6 h-6" />
+                        {isUploading ? (
+                            <span className="animate-pulse">Analyzing...</span>
+                        ) : (
+                            <>
+                                <Plus className="w-5 h-5 mr-2" />
+                                <span>Add Document</span>
+                            </>
+                        )}
                     </button>
-                    {(isExpiringSoon || isExpired) && (
-                        <span className={`text-xs font-bold px-2 py-1 rounded-full ${isExpired ? 'bg-red-500/20 text-red-400' : 'bg-amber-500/20 text-amber-400'}`}>
-                            {isExpired ? 'EXPIRED' : 'EXPIRING SOON'}
-                        </span>
-                    )}
+                    <input
+                        type="file"
+                        ref={fileInputRef}
+                        className="hidden"
+                        accept="image/*"
+                        onChange={handleFileUpload}
+                    />
                 </div>
-                
-                <h3 className="text-lg font-semibold text-white mb-1 truncate">{doc.title}</h3>
-                <p className="text-xs text-slate-400 uppercase tracking-wider mb-3">{doc.type}</p>
-                
-                <div 
-                    className="relative h-32 w-full mb-4 rounded-lg overflow-hidden bg-slate-900 cursor-pointer"
-                    onClick={() => setSelectedDoc(doc)}
-                >
-                    <img src={doc.imageUrl} alt={doc.title} className="object-cover w-full h-full opacity-70 group-hover:opacity-100 transition-opacity" />
-                </div>
+            </header>
 
-                <div className="space-y-2 mb-4 flex-1">
-                    <p className="text-sm text-slate-300 line-clamp-2">{doc.summary}</p>
-                    {doc.expiryDate && (
-                        <p className="text-sm text-slate-500">
-                            Expires: <span className="text-slate-300 font-mono">{doc.expiryDate}</span>
-                        </p>
-                    )}
+            {uploadError && (
+                <div className="bg-red-500/10 border border-red-500/50 text-red-400 p-4 rounded-lg mb-6 flex items-center">
+                    <AlertTriangle className="w-5 h-5 mr-2" />
+                    {uploadError}
                 </div>
+            )}
 
-                <div className="pt-4 border-t border-slate-700/50 flex justify-between items-center mt-auto">
-                    <button onClick={(e) => { e.stopPropagation(); onDeleteDocument(doc.id); }} className="text-xs text-red-400 hover:text-red-300 transition">Remove</button>
-                    <button 
-                        onClick={() => setSelectedDoc(doc)}
-                        className="text-xs bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded transition"
-                    >
-                        View Details
-                    </button>
+            {/* Search Bar */}
+            <div className="relative mb-8">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                    <Search className="h-5 w-5 text-slate-500" />
                 </div>
+                <input
+                    type="text"
+                    className="block w-full pl-10 pr-3 py-3 border border-slate-700 rounded-xl leading-5 bg-slate-800/50 text-slate-300 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm transition shadow-inner"
+                    placeholder="Search by name, ID number, content inside documents..."
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                />
             </div>
-            );
-        })}
 
-        {filteredDocs.length === 0 && !isUploading && (
-            <div className="col-span-full py-12 text-center border-2 border-dashed border-slate-800 rounded-2xl">
-                <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-slate-800 mb-4">
-                    <FileText className="w-8 h-8 text-slate-600" />
-                </div>
-                <h3 className="text-lg font-medium text-slate-300">No documents found</h3>
-                <p className="text-slate-500 mt-1">Upload your first document to get started.</p>
-            </div>
-        )}
-      </div>
+            {/* Document Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {filteredDocs.map(doc => {
+                    const isExpiringSoon = doc.expiryDate && new Date(doc.expiryDate) < new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
+                    const isExpired = doc.expiryDate && new Date(doc.expiryDate) < new Date();
 
-      {/* Document Detail Modal */}
-      {selectedDoc && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200" onClick={() => setSelectedDoc(null)}>
-              <div 
-                  className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-5xl max-h-[90vh] overflow-hidden flex flex-col md:flex-row shadow-2xl relative" 
-                  onClick={e => e.stopPropagation()}
-              >
-                  <button 
-                    onClick={() => setSelectedDoc(null)} 
-                    className="absolute top-4 right-4 z-10 p-2 bg-black/50 hover:bg-black/70 rounded-full text-white transition md:hidden"
-                  >
-                      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                  </button>
-
-                  <div className="w-full md:w-1/2 bg-black/50 flex items-center justify-center p-4 border-b md:border-b-0 md:border-r border-slate-800 relative">
-                      <img src={selectedDoc.imageUrl} alt={selectedDoc.title} className="max-w-full max-h-[40vh] md:max-h-[85vh] object-contain shadow-2xl" />
-                  </div>
-                  
-                  <div className="w-full md:w-1/2 flex flex-col h-full bg-slate-900">
-                    <div className="p-8 overflow-y-auto flex-1 custom-scrollbar">
-                        <div className="flex justify-between items-start mb-6">
-                            <div>
-                                <span className="inline-block px-2 py-1 bg-blue-500/10 text-blue-400 text-xs font-bold uppercase tracking-wider rounded mb-2 border border-blue-500/20">{selectedDoc.type}</span>
-                                <h2 className="text-3xl font-bold text-white">{selectedDoc.title}</h2>
-                                <p className="text-slate-500 text-sm mt-1">Added on {new Date(selectedDoc.createdAt).toLocaleDateString()}</p>
+                    return (
+                        <div key={doc.id} className="group bg-slate-800/50 border border-slate-700/50 hover:border-blue-500/50 rounded-2xl p-5 transition-all duration-300 hover:shadow-xl hover:shadow-blue-900/10 flex flex-col h-full">
+                            <div className="flex justify-between items-start mb-4">
+                                <button
+                                    onClick={() => setSelectedDoc(doc)}
+                                    className="p-2 bg-slate-700/50 rounded-lg text-blue-400 hover:bg-slate-600 hover:text-white transition cursor-pointer"
+                                    title="View Details"
+                                >
+                                    <FileText className="w-6 h-6" />
+                                </button>
+                                {(isExpiringSoon || isExpired) && (
+                                    <span className={`text-xs font-bold px-2 py-1 rounded-full ${isExpired ? 'bg-red-500/20 text-red-400' : 'bg-amber-500/20 text-amber-400'}`}>
+                                        {isExpired ? 'EXPIRED' : 'EXPIRING SOON'}
+                                    </span>
+                                )}
                             </div>
-                            <button onClick={() => setSelectedDoc(null)} className="hidden md:block text-slate-400 hover:text-white transition">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                            </button>
+
+                            <h3 className="text-lg font-semibold text-white mb-1 truncate">{doc.title}</h3>
+                            <p className="text-xs text-slate-400 uppercase tracking-wider mb-3">{doc.type}</p>
+
+                            <div
+                                className="relative h-32 w-full mb-4 rounded-lg overflow-hidden bg-slate-900 cursor-pointer"
+                                onClick={() => setSelectedDoc(doc)}
+                            >
+                                <img src={doc.imageUrl} alt={doc.title} className="object-cover w-full h-full opacity-70 group-hover:opacity-100 transition-opacity" />
+                            </div>
+
+                            <div className="space-y-2 mb-4 flex-1">
+                                <p className="text-sm text-slate-300 line-clamp-2">{doc.summary}</p>
+                                {doc.expiryDate && (
+                                    <p className="text-sm text-slate-500">
+                                        Expires: <span className="text-slate-300 font-mono">{doc.expiryDate}</span>
+                                    </p>
+                                )}
+                                {doc.issueDate && (
+                                    <p className="text-sm text-slate-500">
+                                        Issued: <span className="text-slate-300 font-mono">{doc.issueDate}</span>
+                                    </p>
+                                )}
+                                {doc.documentNumber && (
+                                    <p className="text-sm text-slate-500">
+                                        Doc #: <span className="text-slate-300 font-mono">{doc.documentNumber}</span>
+                                    </p>
+                                )}
+                            </div>
+
+                            <div className="pt-4 border-t border-slate-700/50 flex justify-between items-center mt-auto">
+                                <button onClick={(e) => { e.stopPropagation(); onDeleteDocument(doc.id); }} className="text-xs text-red-400 hover:text-red-300 transition">Remove</button>
+                                <button
+                                    onClick={() => setSelectedDoc(doc)}
+                                    className="text-xs bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded transition"
+                                >
+                                    View Details
+                                </button>
+                            </div>
+                        </div>
+                    );
+                })}
+
+                {filteredDocs.length === 0 && !isUploading && (
+                    <div className="col-span-full py-12 text-center border-2 border-dashed border-slate-800 rounded-2xl">
+                        <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-slate-800 mb-4">
+                            <FileText className="w-8 h-8 text-slate-600" />
+                        </div>
+                        <h3 className="text-lg font-medium text-slate-300">No documents found</h3>
+                        <p className="text-slate-500 mt-1">Upload your first document to get started.</p>
+                    </div>
+                )}
+            </div>
+
+            {/* Document Detail Modal */}
+            {selectedDoc && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200" onClick={() => setSelectedDoc(null)}>
+                    <div
+                        className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-5xl max-h-[90vh] overflow-hidden flex flex-col md:flex-row shadow-2xl relative"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <button
+                            onClick={() => setSelectedDoc(null)}
+                            className="absolute top-4 right-4 z-10 p-2 bg-black/50 hover:bg-black/70 rounded-full text-white transition md:hidden"
+                        >
+                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                        </button>
+
+                        <div className="w-full md:w-1/2 bg-black/50 flex items-center justify-center p-4 border-b md:border-b-0 md:border-r border-slate-800 relative">
+                            <img src={selectedDoc.imageUrl} alt={selectedDoc.title} className="max-w-full max-h-[40vh] md:max-h-[85vh] object-contain shadow-2xl" />
                         </div>
 
-                        <div className="space-y-8">
-                            {selectedDoc.expiryDate && (
-                                <div className="flex items-center gap-4 bg-slate-800/50 p-4 rounded-xl border border-slate-700">
-                                    <div className="p-3 bg-slate-800 rounded-lg">
-                                        <AlertTriangle className="text-amber-400 w-6 h-6" />
-                                    </div>
+                        <div className="w-full md:w-1/2 flex flex-col h-full bg-slate-900">
+                            <div className="p-8 overflow-y-auto flex-1 custom-scrollbar">
+                                <div className="flex justify-between items-start mb-6">
                                     <div>
-                                        <span className="text-sm text-slate-400 block">Expiration Date</span>
-                                        <span className="text-lg text-white font-mono font-bold">{selectedDoc.expiryDate}</span>
+                                        <span className="inline-block px-2 py-1 bg-blue-500/10 text-blue-400 text-xs font-bold uppercase tracking-wider rounded mb-2 border border-blue-500/20">{selectedDoc.type}</span>
+                                        <h2 className="text-3xl font-bold text-white">{selectedDoc.title}</h2>
+                                        <p className="text-slate-500 text-sm mt-1">Added on {new Date(selectedDoc.createdAt).toLocaleDateString()}</p>
                                     </div>
+                                    <button onClick={() => setSelectedDoc(null)} className="hidden md:block text-slate-400 hover:text-white transition">
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                                    </button>
                                 </div>
-                            )}
 
-                            <div>
-                                <h3 className="text-sm font-semibold text-slate-300 mb-3 uppercase tracking-wide flex items-center gap-2">
-                                    <FileText className="w-4 h-4 text-blue-400" />
-                                    AI Summary
-                                </h3>
-                                <div className="bg-slate-800/30 p-4 rounded-xl border border-slate-700/50">
-                                    <p className="text-slate-300 leading-relaxed text-lg">{selectedDoc.summary}</p>
+                                <div className="space-y-6">
+                                    {/* Copyable Field Component */}
+                                    {(() => {
+                                        const CopyableField = ({ label, value, fieldKey }: { label: string; value?: string; fieldKey: string }) => {
+                                            if (!value) return null;
+                                            return (
+                                                <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700 flex justify-between items-center group hover:border-blue-500/50 transition">
+                                                    <div>
+                                                        <span className="text-xs text-slate-400 block uppercase tracking-wider mb-1">{label}</span>
+                                                        <span className="text-lg text-white font-mono font-semibold">{value}</span>
+                                                    </div>
+                                                    <button
+                                                        onClick={() => copyToClipboard(value, fieldKey)}
+                                                        className={`p-2 rounded-lg transition ${copiedField === fieldKey ? 'bg-green-500/20 text-green-400' : 'bg-slate-700/50 text-slate-400 hover:bg-blue-500/20 hover:text-blue-400'}`}
+                                                        title="Copy to clipboard"
+                                                    >
+                                                        {copiedField === fieldKey ? (
+                                                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                                                        ) : (
+                                                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                                        )}
+                                                    </button>
+                                                </div>
+                                            );
+                                        };
+
+                                        return (
+                                            <>
+                                                {/* Identity Section */}
+                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                    <CopyableField label="Document Number" value={selectedDoc.documentNumber} fieldKey="documentNumber" />
+                                                    <CopyableField label="Country of Issue" value={selectedDoc.countryOfIssue} fieldKey="countryOfIssue" />
+                                                    <CopyableField label="First Name" value={selectedDoc.firstName} fieldKey="firstName" />
+                                                    <CopyableField label="Surname" value={selectedDoc.surname} fieldKey="surname" />
+                                                    <CopyableField label="Date of Birth" value={selectedDoc.dateOfBirth} fieldKey="dateOfBirth" />
+                                                    <CopyableField label="Sex" value={selectedDoc.sex} fieldKey="sex" />
+                                                    <CopyableField label="Nationality" value={selectedDoc.nationality} fieldKey="nationality" />
+                                                    <CopyableField label="Issue Date" value={selectedDoc.issueDate} fieldKey="issueDate" />
+                                                    <CopyableField label="Expiry Date" value={selectedDoc.expiryDate} fieldKey="expiryDate" />
+                                                </div>
+
+                                                {/* No fields extracted message */}
+                                                {!selectedDoc.documentNumber && !selectedDoc.firstName && !selectedDoc.surname && !selectedDoc.expiryDate && (
+                                                    <div className="bg-amber-500/10 border border-amber-500/30 p-4 rounded-xl text-amber-400 text-sm">
+                                                        <p className="font-medium">No structured data extracted.</p>
+                                                        <p className="text-amber-500/80 mt-1">The OCR could not identify specific fields. Check the raw data below for details.</p>
+                                                    </div>
+                                                )}
+
+                                                {/* Raw Data Accordion */}
+                                                {selectedDoc.extractedText && (
+                                                    <div className="border border-slate-700 rounded-xl overflow-hidden">
+                                                        <button
+                                                            onClick={() => setShowRawData(!showRawData)}
+                                                            className="w-full flex justify-between items-center p-4 bg-slate-800/30 hover:bg-slate-800/50 transition text-left"
+                                                        >
+                                                            <span className="text-sm font-semibold text-slate-400 uppercase tracking-wide">Raw Extracted Data</span>
+                                                            <svg
+                                                                xmlns="http://www.w3.org/2000/svg"
+                                                                width="20"
+                                                                height="20"
+                                                                viewBox="0 0 24 24"
+                                                                fill="none"
+                                                                stroke="currentColor"
+                                                                strokeWidth="2"
+                                                                strokeLinecap="round"
+                                                                strokeLinejoin="round"
+                                                                className={`text-slate-500 transition-transform ${showRawData ? 'rotate-180' : ''}`}
+                                                            >
+                                                                <polyline points="6 9 12 15 18 9"></polyline>
+                                                            </svg>
+                                                        </button>
+                                                        {showRawData && (
+                                                            <div className="bg-slate-950 p-4 border-t border-slate-800">
+                                                                <pre className="text-xs text-slate-400 font-mono whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto">
+                                                                    {selectedDoc.extractedText}
+                                                                </pre>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </>
+                                        );
+                                    })()}
                                 </div>
                             </div>
 
-                            {selectedDoc.extractedText && (
-                                <div>
-                                    <h3 className="text-sm font-semibold text-slate-300 mb-3 uppercase tracking-wide">Raw Extracted Data</h3>
-                                    <div className="bg-slate-950 p-4 rounded-xl border border-slate-800">
-                                        <pre className="text-xs text-slate-400 font-mono whitespace-pre-wrap leading-relaxed">
-                                            {selectedDoc.extractedText}
-                                        </pre>
-                                    </div>
-                                </div>
-                            )}
+                            <div className="p-6 border-t border-slate-800 bg-slate-900 flex justify-between items-center shrink-0">
+                                <button
+                                    onClick={() => { onDeleteDocument(selectedDoc.id); setSelectedDoc(null); }}
+                                    className="flex items-center gap-2 px-4 py-2 text-red-400 hover:text-red-300 text-sm font-medium hover:bg-red-950/30 rounded-lg transition"
+                                >
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c0 1 1 2 2 2v2" /></svg>
+                                    Delete Document
+                                </button>
+                                <button
+                                    onClick={() => setSelectedDoc(null)}
+                                    className="px-6 py-2 bg-white text-slate-900 hover:bg-slate-200 rounded-lg font-bold transition"
+                                >
+                                    Done
+                                </button>
+                            </div>
                         </div>
                     </div>
-                    
-                    <div className="p-6 border-t border-slate-800 bg-slate-900 flex justify-between items-center shrink-0">
-                         <button 
-                            onClick={() => { onDeleteDocument(selectedDoc.id); setSelectedDoc(null); }} 
-                            className="flex items-center gap-2 px-4 py-2 text-red-400 hover:text-red-300 text-sm font-medium hover:bg-red-950/30 rounded-lg transition"
-                        >
-                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c0 1 1 2 2 2v2"/></svg>
-                            Delete Document
-                        </button>
-                        <button 
-                            onClick={() => setSelectedDoc(null)} 
-                            className="px-6 py-2 bg-white text-slate-900 hover:bg-slate-200 rounded-lg font-bold transition"
-                        >
-                            Done
-                        </button>
-                    </div>
-                  </div>
-              </div>
-          </div>
-      )}
-    </div>
-  );
+                </div>
+            )}
+        </div>
+    );
 };
 
 export default Vault;

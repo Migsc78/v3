@@ -1,0 +1,253 @@
+import { DocumentData, DocType } from "../types";
+
+/**
+ * Parses Machine Readable Zone (MRZ) from passport OCR text.
+ * TD3 Format (Passports): 2 lines, 44 chars each.
+ */
+const parseMRZ = (text: string): Partial<DocumentData> => {
+    // Normalize text: replace common OCR errors
+    const normalizedText = text
+        .replace(/</g, '<')  // Handle HTML entities
+        .replace(/>/g, '>');
+
+    // Find MRZ lines (lines starting with P< or containing many < chars)
+    const lines = normalizedText.split('\n');
+    let mrzLines: string[] = [];
+
+    console.log("Looking for MRZ in", lines.length, "lines");
+
+    for (const line of lines) {
+        // MRZ lines are typically 30-44 chars and contain many '<'
+        const cleanLine = line.replace(/\s/g, '').toUpperCase();
+        // Check for MRZ pattern: P<XXX... or contains << sequence or line 2 pattern
+        const isMRZLine1 = cleanLine.startsWith('P<') || cleanLine.match(/^P.?[A-Z]{3}/);
+        const isMRZLine2 = cleanLine.match(/^[A-Z0-9]{9}[0-9][A-Z]{3}/); // Doc# + check + country
+        const hasAngleBrackets = (cleanLine.match(/</g) || []).length >= 5;
+
+        if (cleanLine.length >= 25 && (isMRZLine1 || isMRZLine2 || hasAngleBrackets)) {
+            console.log("Found MRZ candidate:", cleanLine.substring(0, 50));
+            mrzLines.push(cleanLine);
+        }
+    }
+
+    if (mrzLines.length < 2) {
+        console.log("Not enough MRZ lines found:", mrzLines.length);
+        return {};
+    }
+
+    // Take the last two MRZ-like lines (they're usually at the bottom)
+    const line1 = mrzLines[mrzLines.length - 2];
+    const line2 = mrzLines[mrzLines.length - 1];
+
+    console.log("Parsing MRZ Line 1:", line1);
+    console.log("Parsing MRZ Line 2:", line2);
+
+    // Line 1: P<CTYSURNAME<<GIVENNAMES<<<<<<<<<<<<<<<<<<
+    // Line 2: DOCNUMBER#CTYDOB#SEX#EXP#OPTIONAL<<<<<#CHECK
+
+    let result: Partial<DocumentData> = {};
+
+    // Parse Line 1
+    if (line1.startsWith('P<') || line1.startsWith('P ') || line1.match(/^P.?[A-Z]{3}/)) {
+        // Find where the country code starts (after P<)
+        let startIdx = line1.startsWith('P<') ? 2 : (line1.startsWith('P') ? 1 : 0);
+        const nameSection = line1.substring(startIdx);
+        const countryCode = nameSection.substring(0, 3).replace(/</g, '');
+        const nameParts = nameSection.substring(3).split('<<');
+
+        result.countryOfIssue = countryCode;
+        result.surname = nameParts[0]?.replace(/</g, ' ').trim();
+        result.firstName = nameParts[1]?.replace(/</g, ' ').trim();
+    }
+
+    // Parse Line 2
+    if (line2.length >= 28) {
+        // Document number is first 9 chars (before check digit)
+        result.documentNumber = line2.substring(0, 9).replace(/</g, '');
+
+        // Nationality at positions 10-12
+        result.nationality = line2.substring(10, 13).replace(/</g, '');
+
+        // DOB at positions 13-18 (YYMMDD)
+        const dobRaw = line2.substring(13, 19);
+        if (/^\d{6}$/.test(dobRaw)) {
+            const year = parseInt(dobRaw.substring(0, 2));
+            const fullYear = year > 50 ? 1900 + year : 2000 + year;
+            result.dateOfBirth = `${dobRaw.substring(4, 6)}/${dobRaw.substring(2, 4)}/${fullYear}`;
+        }
+
+        // Sex at position 20
+        const sexChar = line2.charAt(20);
+        result.sex = sexChar === 'M' ? 'Male' : (sexChar === 'F' ? 'Female' : undefined);
+
+        // Expiry at positions 21-26 (YYMMDD)
+        const expRaw = line2.substring(21, 27);
+        if (/^\d{6}$/.test(expRaw)) {
+            const year = parseInt(expRaw.substring(0, 2));
+            const fullYear = year > 50 ? 1900 + year : 2000 + year;
+            result.expiryDate = `${expRaw.substring(4, 6)}/${expRaw.substring(2, 4)}/${fullYear}`;
+        }
+    }
+
+    console.log("MRZ Parsed Result:", result);
+    return result;
+};
+
+/**
+ * Extracts structured data from a document image using the local Python Backend.
+ */
+export const extractDocumentData = async (base64Image: string, mimeType: string): Promise<Partial<DocumentData>> => {
+    try {
+        // Convert base64 to Blob for upload
+        const byteCharacters = atob(base64Image);
+        const byteNumbers = new Array(byteCharacters.length);
+        for (let i = 0; i < byteCharacters.length; i++) {
+            byteNumbers[i] = byteCharacters.charCodeAt(i);
+        }
+        const byteArray = new Uint8Array(byteNumbers);
+        const blob = new Blob([byteArray], { type: mimeType });
+
+        // Create FormData
+        const formData = new FormData();
+        formData.append('file', blob, 'image.jpg');
+
+        // Call Backend
+        const response = await fetch('/api/analyze', {
+            method: 'POST',
+            body: formData
+        });
+
+        if (!response.ok) {
+            throw new Error(`Backend error: ${response.statusText}`);
+        }
+
+        const data = await response.json();
+        const cleanText = data.raw_text || "";
+
+        // 1. Identify Document Type (fuzzy matching for OCR errors)
+        let type = DocType.OTHER;
+        // Fuzzy passport detection: passp, passep, pasbp etc
+        if (/pas+[sbepo]+rt|passeport/i.test(cleanText)) type = DocType.PASSPORT;
+        else if (/driver.?s.?licen[sc]e|driving.?licen[sc]e/i.test(cleanText)) type = DocType.ID_CARD;
+        else if (/insurance|policy/i.test(cleanText)) type = DocType.INSURANCE;
+        else if (/will|testament/i.test(cleanText)) type = DocType.WILL;
+        else if (/vehicle|logbook|v5c/i.test(cleanText)) type = DocType.VEHICLE;
+        else if (/financial|bank|statement/i.test(cleanText)) type = DocType.FINANCIAL;
+
+        // 2. Try MRZ Parsing (always attempt, may detect passport even if type detection failed)
+        let mrzData: Partial<DocumentData> = parseMRZ(cleanText);
+
+        // If MRZ found data, it's definitely a passport
+        if (mrzData.documentNumber || mrzData.surname) {
+            type = DocType.PASSPORT;
+        }
+
+        // 3. Fallback Regex Extraction if MRZ failed
+        let documentNumber = mrzData.documentNumber;
+        let expiryDate = mrzData.expiryDate;
+        let issueDate = mrzData.issueDate;
+        let firstName = mrzData.firstName;
+        let surname = mrzData.surname;
+        let dateOfBirth = mrzData.dateOfBirth;
+        let countryOfIssue = mrzData.countryOfIssue;
+        let nationality = mrzData.nationality;
+        let sex = mrzData.sex;
+
+        // Fallback for document number
+        if (!documentNumber) {
+            const docMatch = cleanText.match(/(?:document|passport|policy|certificate).?(?:no|number|#)?[\s:.]*([A-Z0-9]{6,15})/i);
+            if (docMatch) documentNumber = docMatch[1];
+        }
+
+        // Fallback for dates
+        const dateRegex = /\b(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\b/g;
+        const allDates = cleanText.match(dateRegex) || [];
+
+        if (!expiryDate) {
+            const expiryMatch = cleanText.match(/(?:expiry|expires|valid until|exp)[\s:.]*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})/i);
+            expiryDate = expiryMatch ? expiryMatch[1] : (allDates.length > 0 ? allDates[allDates.length - 1] : undefined);
+        }
+
+        if (!issueDate) {
+            const issueMatch = cleanText.match(/(?:issue|issued|start date|date of issue)[\s:.]*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})/i);
+            issueDate = issueMatch ? issueMatch[1] : undefined;
+        }
+
+        // Fallback for names (very basic heuristic)
+        if (!firstName || !surname) {
+            const nameMatch = cleanText.match(/(?:surname|family name)[\s:.]*([A-Za-z]+)/i);
+            if (nameMatch) surname = nameMatch[1];
+
+            const givenMatch = cleanText.match(/(?:given|first|forename)[\s:.]*([A-Za-z]+)/i);
+            if (givenMatch) firstName = givenMatch[1];
+        }
+
+        // Generate Summary
+        const summary = `${type} - ${firstName || ''} ${surname || ''}`.trim() || `Scanned ${type}`;
+
+        return {
+            title: `${type} Scan`,
+            type,
+            documentNumber,
+            firstName,
+            surname,
+            dateOfBirth,
+            issueDate,
+            expiryDate,
+            countryOfIssue,
+            nationality,
+            sex,
+            extractedText: cleanText,
+            summary
+        };
+
+    } catch (error) {
+        console.error("Local Backend OCR Failed:", error);
+        return {
+            title: "New Document",
+            type: DocType.OTHER,
+            extractedText: "",
+            summary: "Scanning failed. Please enter details manually."
+        };
+    }
+};
+
+/**
+ * Generates a UK Will based on user input using a transparent template.
+ */
+export const generateWill = async (details: any): Promise<string> => {
+    await new Promise(resolve => setTimeout(resolve, 500));
+
+    const dateStr = details.willDate ? new Date(details.willDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : "[DATE]";
+
+    return `
+# LAST WILL AND TESTAMENT
+
+**THIS IS THE LAST WILL AND TESTAMENT** of me, **${details.fullName}**, of **${details.address}**.
+
+1. **Recital**
+   I HEREBY REVOKE all former Wills and testamentary dispositions made by me and declare this to be my last Will and Testament.
+
+2. **Appointment of Executors**
+   I APPOINT **${details.executors}** of **${details.executorAddress}** to be the Executor(s) and Trustee(s) of this my Will.
+
+3. **Specific Gifts**
+   I GIVE the following specific gifts absolutely free of tax and costs of transfer:
+   ${details.specificGifts ? details.specificGifts : "None"}
+
+4. **Residuary Estate**
+   SUBJECT to the payment of my debts, funeral and testamentary expenses, I GIVE the residue of my estate (my "Residuary Estate") to:
+   **${details.beneficiaries}**
+
+5. **Funeral Wishes**
+   I express the following wishes regarding my funeral arrangements (but this is not binding on my Executors):
+   ${details.funeralWishes ? details.funeralWishes : "No specific wishes expressed."}
+
+6. **Attestation**
+   IN WITNESS WHEREOF I have hereunto set my hand this **${dateStr}**.
+
+---
+
+(Signature section will be generated in the PDF)
+`;
+};

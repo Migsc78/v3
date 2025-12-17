@@ -20,12 +20,22 @@ const App = () => {
   const [currentView, setCurrentView] = useState<AppView>(AppView.DASHBOARD);
   const [documents, setDocuments] = useState<DocumentData[]>(() => {
     const saved = localStorage.getItem('lv_documents');
-    return saved ? JSON.parse(saved) : INITIAL_DOCS;
+    try {
+      return saved ? JSON.parse(saved) : INITIAL_DOCS;
+    } catch (e) {
+      console.error("Failed to parse documents from local storage", e);
+      return INITIAL_DOCS;
+    }
   });
-  
+
   const [dmsConfig, setDmsConfig] = useState<DeadManSwitchConfig>(() => {
     const saved = localStorage.getItem('lv_config');
-    return saved ? JSON.parse(saved) : INITIAL_CONFIG;
+    try {
+      return saved ? JSON.parse(saved) : INITIAL_CONFIG;
+    } catch (e) {
+      console.error("Failed to parse config from local storage", e);
+      return INITIAL_CONFIG;
+    }
   });
 
   // Persistence effects
@@ -43,8 +53,8 @@ const App = () => {
   };
 
   const deleteDocument = (id: string) => {
-    if(confirm("Are you sure you want to permanently delete this document?")) {
-        setDocuments(prev => prev.filter(d => d.id !== id));
+    if (confirm("Are you sure you want to permanently delete this document?")) {
+      setDocuments(prev => prev.filter(d => d.id !== id));
     }
   };
 
