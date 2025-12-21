@@ -58,6 +58,10 @@ const App = () => {
     }
   };
 
+  const updateDocument = (updatedDoc: DocumentData) => {
+    setDocuments(prev => prev.map(d => d.id === updatedDoc.id ? updatedDoc : d));
+  };
+
   const daysUntilCheckIn = Math.floor(dmsConfig.checkInFrequencyDays - (Date.now() - dmsConfig.lastCheckIn) / (1000 * 60 * 60 * 24));
 
   const renderView = () => {
@@ -65,11 +69,11 @@ const App = () => {
       case AppView.DASHBOARD:
         return <Dashboard documents={documents} daysUntilCheckIn={daysUntilCheckIn} setView={setCurrentView} />;
       case AppView.VAULT:
-        return <Vault documents={documents} onAddDocument={addDocument} onDeleteDocument={deleteDocument} />;
+        return <Vault documents={documents} onAddDocument={addDocument} onDeleteDocument={deleteDocument} onUpdateDocument={updateDocument} />;
       case AppView.DEAD_MAN_SWITCH:
-        return <DeadManSwitch config={dmsConfig} onUpdateConfig={setDmsConfig} />;
+        return <DeadManSwitch config={dmsConfig} onUpdateConfig={setDmsConfig} documents={documents} />;
       case AppView.WILL_WIZARD:
-        return <WillWizard />;
+        return <WillWizard onSaveWill={addDocument} />;
       default:
         return <div className="text-white">View not found</div>;
     }

@@ -28,6 +28,8 @@ export interface DocumentData {
   summary: string;
   imageUrl: string;
   createdAt: number;
+  isSigned?: boolean;
+  metadata?: any;
 }
 
 export interface NextOfKin {
@@ -45,16 +47,6 @@ export interface DeadManSwitchConfig {
   messageToKin: string;
 }
 
-export interface WillWizardData {
-  fullName: string;
-  address: string;
-  willDate: string;
-  beneficiaries: string;
-  executors: string;
-  executorAddress: string;
-  specificGifts: string;
-  funeralWishes: string;
-}
 
 export enum AppView {
   DASHBOARD = 'dashboard',

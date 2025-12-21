@@ -1,21 +1,32 @@
 import React, { useState, useRef } from 'react';
 import { DocumentData, DocType } from '../types';
 import { extractDocumentData } from '../services/aiService';
-import { Search, Upload, Plus, Camera, AlertTriangle, FileText } from './Icons';
+import { Search, Upload, Plus, Camera, AlertTriangle, FileText, ShieldCheck, CheckCircle } from './Icons';
+
+// Pencil/Edit icon component
+const EditIcon: React.FC<{ className?: string }> = ({ className }) => (
+    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+    </svg>
+);
 
 interface VaultProps {
     documents: DocumentData[];
     onAddDocument: (doc: DocumentData) => void;
     onDeleteDocument: (id: string) => void;
+    onUpdateDocument: (doc: DocumentData) => void;
 }
 
-const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocument }) => {
+const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocument, onUpdateDocument }) => {
     const [isUploading, setIsUploading] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [uploadError, setUploadError] = useState<string | null>(null);
     const [selectedDoc, setSelectedDoc] = useState<DocumentData | null>(null);
     const [showRawData, setShowRawData] = useState(false);
     const [copiedField, setCopiedField] = useState<string | null>(null);
+    const [isEditMode, setIsEditMode] = useState(false);
+    const [editedDoc, setEditedDoc] = useState<DocumentData | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const copyToClipboard = async (value: string, fieldName: string) => {
@@ -43,6 +54,25 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
                 const base64Data = base64String.split(',')[1];
 
                 try {
+                    // World-Class Feature: If we are in a Will's detail modal and it's unsigned, 
+                    // this upload is treated as the "Signed Scan"
+                    if (selectedDoc && selectedDoc.type === DocType.WILL && !selectedDoc.isSigned) {
+                        const updatedDoc: DocumentData = {
+                            ...selectedDoc,
+                            imageUrl: base64String, // Replace preview with signed scan
+                            isSigned: true,
+                            summary: selectedDoc.summary + " (Signed copy uploaded)",
+                            metadata: {
+                                ...selectedDoc.metadata,
+                                signedAt: Date.now()
+                            }
+                        };
+                        onUpdateDocument(updatedDoc);
+                        setSelectedDoc(updatedDoc);
+                        setIsUploading(false);
+                        return;
+                    }
+
                     const extracted = await extractDocumentData(base64Data, file.type);
 
                     const newDoc: DocumentData = {
@@ -157,11 +187,18 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
                                 >
                                     <FileText className="w-6 h-6" />
                                 </button>
-                                {(isExpiringSoon || isExpired) && (
-                                    <span className={`text-xs font-bold px-2 py-1 rounded-full ${isExpired ? 'bg-red-500/20 text-red-400' : 'bg-amber-500/20 text-amber-400'}`}>
-                                        {isExpired ? 'EXPIRED' : 'EXPIRING SOON'}
-                                    </span>
-                                )}
+                                <div className="flex gap-2">
+                                    {(isExpiringSoon || isExpired) && (
+                                        <span className={`text-xs font-bold px-2 py-1 rounded-full ${isExpired ? 'bg-red-500/20 text-red-400' : 'bg-amber-500/20 text-amber-400'}`}>
+                                            {isExpired ? 'EXPIRED' : 'EXPIRING SOON'}
+                                        </span>
+                                    )}
+                                    {doc.type === DocType.WILL && (
+                                        <span className={`text-xs font-bold px-2 py-1 rounded-full ${doc.isSigned ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-500/20 text-slate-400'}`}>
+                                            {doc.isSigned ? 'SIGNED' : 'DRAFT'}
+                                        </span>
+                                    )}
+                                </div>
                             </div>
 
                             <h3 className="text-lg font-semibold text-white mb-1 truncate">{doc.title}</h3>
@@ -218,142 +255,245 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
             </div>
 
             {/* Document Detail Modal */}
-            {selectedDoc && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200" onClick={() => setSelectedDoc(null)}>
-                    <div
-                        className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-5xl max-h-[90vh] overflow-hidden flex flex-col md:flex-row shadow-2xl relative"
-                        onClick={e => e.stopPropagation()}
-                    >
-                        <button
-                            onClick={() => setSelectedDoc(null)}
-                            className="absolute top-4 right-4 z-10 p-2 bg-black/50 hover:bg-black/70 rounded-full text-white transition md:hidden"
+            {
+                selectedDoc && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200" onClick={() => setSelectedDoc(null)}>
+                        <div
+                            className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-5xl max-h-[90vh] overflow-hidden flex flex-col md:flex-row shadow-2xl relative"
+                            onClick={e => e.stopPropagation()}
                         >
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                        </button>
+                            <button
+                                onClick={() => setSelectedDoc(null)}
+                                className="absolute top-4 right-4 z-10 p-2 bg-black/50 hover:bg-black/70 rounded-full text-white transition md:hidden"
+                            >
+                                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                            </button>
 
-                        <div className="w-full md:w-1/2 bg-black/50 flex items-center justify-center p-4 border-b md:border-b-0 md:border-r border-slate-800 relative">
-                            <img src={selectedDoc.imageUrl} alt={selectedDoc.title} className="max-w-full max-h-[40vh] md:max-h-[85vh] object-contain shadow-2xl" />
-                        </div>
-
-                        <div className="w-full md:w-1/2 flex flex-col h-full bg-slate-900">
-                            <div className="p-8 overflow-y-auto flex-1 custom-scrollbar">
-                                <div className="flex justify-between items-start mb-6">
-                                    <div>
-                                        <span className="inline-block px-2 py-1 bg-blue-500/10 text-blue-400 text-xs font-bold uppercase tracking-wider rounded mb-2 border border-blue-500/20">{selectedDoc.type}</span>
-                                        <h2 className="text-3xl font-bold text-white">{selectedDoc.title}</h2>
-                                        <p className="text-slate-500 text-sm mt-1">Added on {new Date(selectedDoc.createdAt).toLocaleDateString()}</p>
-                                    </div>
-                                    <button onClick={() => setSelectedDoc(null)} className="hidden md:block text-slate-400 hover:text-white transition">
-                                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                                    </button>
-                                </div>
-
-                                <div className="space-y-6">
-                                    {/* Copyable Field Component */}
-                                    {(() => {
-                                        const CopyableField = ({ label, value, fieldKey }: { label: string; value?: string; fieldKey: string }) => {
-                                            if (!value) return null;
-                                            return (
-                                                <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700 flex justify-between items-center group hover:border-blue-500/50 transition">
-                                                    <div>
-                                                        <span className="text-xs text-slate-400 block uppercase tracking-wider mb-1">{label}</span>
-                                                        <span className="text-lg text-white font-mono font-semibold">{value}</span>
-                                                    </div>
-                                                    <button
-                                                        onClick={() => copyToClipboard(value, fieldKey)}
-                                                        className={`p-2 rounded-lg transition ${copiedField === fieldKey ? 'bg-green-500/20 text-green-400' : 'bg-slate-700/50 text-slate-400 hover:bg-blue-500/20 hover:text-blue-400'}`}
-                                                        title="Copy to clipboard"
-                                                    >
-                                                        {copiedField === fieldKey ? (
-                                                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                                                        ) : (
-                                                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-                                                        )}
-                                                    </button>
-                                                </div>
-                                            );
-                                        };
-
-                                        return (
-                                            <>
-                                                {/* Identity Section */}
-                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                                    <CopyableField label="Document Number" value={selectedDoc.documentNumber} fieldKey="documentNumber" />
-                                                    <CopyableField label="Country of Issue" value={selectedDoc.countryOfIssue} fieldKey="countryOfIssue" />
-                                                    <CopyableField label="First Name" value={selectedDoc.firstName} fieldKey="firstName" />
-                                                    <CopyableField label="Surname" value={selectedDoc.surname} fieldKey="surname" />
-                                                    <CopyableField label="Date of Birth" value={selectedDoc.dateOfBirth} fieldKey="dateOfBirth" />
-                                                    <CopyableField label="Sex" value={selectedDoc.sex} fieldKey="sex" />
-                                                    <CopyableField label="Nationality" value={selectedDoc.nationality} fieldKey="nationality" />
-                                                    <CopyableField label="Issue Date" value={selectedDoc.issueDate} fieldKey="issueDate" />
-                                                    <CopyableField label="Expiry Date" value={selectedDoc.expiryDate} fieldKey="expiryDate" />
-                                                </div>
-
-                                                {/* No fields extracted message */}
-                                                {!selectedDoc.documentNumber && !selectedDoc.firstName && !selectedDoc.surname && !selectedDoc.expiryDate && (
-                                                    <div className="bg-amber-500/10 border border-amber-500/30 p-4 rounded-xl text-amber-400 text-sm">
-                                                        <p className="font-medium">No structured data extracted.</p>
-                                                        <p className="text-amber-500/80 mt-1">The OCR could not identify specific fields. Check the raw data below for details.</p>
-                                                    </div>
-                                                )}
-
-                                                {/* Raw Data Accordion */}
-                                                {selectedDoc.extractedText && (
-                                                    <div className="border border-slate-700 rounded-xl overflow-hidden">
-                                                        <button
-                                                            onClick={() => setShowRawData(!showRawData)}
-                                                            className="w-full flex justify-between items-center p-4 bg-slate-800/30 hover:bg-slate-800/50 transition text-left"
-                                                        >
-                                                            <span className="text-sm font-semibold text-slate-400 uppercase tracking-wide">Raw Extracted Data</span>
-                                                            <svg
-                                                                xmlns="http://www.w3.org/2000/svg"
-                                                                width="20"
-                                                                height="20"
-                                                                viewBox="0 0 24 24"
-                                                                fill="none"
-                                                                stroke="currentColor"
-                                                                strokeWidth="2"
-                                                                strokeLinecap="round"
-                                                                strokeLinejoin="round"
-                                                                className={`text-slate-500 transition-transform ${showRawData ? 'rotate-180' : ''}`}
-                                                            >
-                                                                <polyline points="6 9 12 15 18 9"></polyline>
-                                                            </svg>
-                                                        </button>
-                                                        {showRawData && (
-                                                            <div className="bg-slate-950 p-4 border-t border-slate-800">
-                                                                <pre className="text-xs text-slate-400 font-mono whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto">
-                                                                    {selectedDoc.extractedText}
-                                                                </pre>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                )}
-                                            </>
-                                        );
-                                    })()}
-                                </div>
+                            <div className="w-full md:w-1/2 bg-black/50 flex items-center justify-center p-4 border-b md:border-b-0 md:border-r border-slate-800 relative">
+                                <img src={selectedDoc.imageUrl} alt={selectedDoc.title} className="max-w-full max-h-[40vh] md:max-h-[85vh] object-contain shadow-2xl" />
                             </div>
 
-                            <div className="p-6 border-t border-slate-800 bg-slate-900 flex justify-between items-center shrink-0">
-                                <button
-                                    onClick={() => { onDeleteDocument(selectedDoc.id); setSelectedDoc(null); }}
-                                    className="flex items-center gap-2 px-4 py-2 text-red-400 hover:text-red-300 text-sm font-medium hover:bg-red-950/30 rounded-lg transition"
-                                >
-                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c0 1 1 2 2 2v2" /></svg>
-                                    Delete Document
-                                </button>
-                                <button
-                                    onClick={() => setSelectedDoc(null)}
-                                    className="px-6 py-2 bg-white text-slate-900 hover:bg-slate-200 rounded-lg font-bold transition"
-                                >
-                                    Done
-                                </button>
+                            <div className="w-full md:w-1/2 flex flex-col h-full bg-slate-900">
+                                <div className="p-8 overflow-y-auto flex-1 custom-scrollbar">
+                                    <div className="flex justify-between items-start mb-6">
+                                        <div>
+                                            <span className="inline-block px-2 py-1 bg-blue-500/10 text-blue-400 text-xs font-bold uppercase tracking-wider rounded mb-2 border border-blue-500/20">{selectedDoc.type}</span>
+                                            <div className="flex items-center gap-3">
+                                                <h2 className="text-3xl font-bold text-white">{selectedDoc.title}</h2>
+                                                {selectedDoc.type === DocType.WILL && (
+                                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-tighter ${selectedDoc.isSigned ? 'bg-emerald-500 text-slate-900' : 'bg-slate-700 text-slate-400'}`}>
+                                                        {selectedDoc.isSigned ? 'Signed' : 'Draft'}
+                                                    </span>
+                                                )}
+                                                <button
+                                                    onClick={() => {
+                                                        if (isEditMode) {
+                                                            // Cancel edit mode
+                                                            setIsEditMode(false);
+                                                            setEditedDoc(null);
+                                                        } else {
+                                                            // Enter edit mode
+                                                            setIsEditMode(true);
+                                                            setEditedDoc({ ...selectedDoc });
+                                                        }
+                                                    }}
+                                                    className={`p-2 rounded-lg transition ${isEditMode ? 'bg-amber-500/20 text-amber-400' : 'bg-slate-700/50 text-slate-400 hover:bg-blue-500/20 hover:text-blue-400'}`}
+                                                    title={isEditMode ? "Cancel editing" : "Edit fields"}
+                                                >
+                                                    <EditIcon />
+                                                </button>
+                                            </div>
+                                            <p className="text-slate-500 text-sm mt-1">Added on {new Date(selectedDoc.createdAt).toLocaleDateString()}</p>
+                                        </div>
+                                        <button onClick={() => { setSelectedDoc(null); setIsEditMode(false); setEditedDoc(null); }} className="hidden md:block text-slate-400 hover:text-white transition">
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                                        </button>
+                                    </div>
+
+                                    <div className="space-y-6">
+                                        {/* Copyable/Editable Field Component */}
+                                        {(() => {
+                                            const CopyableField = ({ label, value, fieldKey }: { label: string; value?: string; fieldKey: keyof DocumentData }) => {
+                                                const displayValue = isEditMode && editedDoc ? (editedDoc[fieldKey] as string) || '' : value;
+                                                if (!isEditMode && !value) return null;
+
+                                                return (
+                                                    <div className={`bg-slate-800/50 p-4 rounded-xl border ${isEditMode ? 'border-amber-500/30' : 'border-slate-700'} flex justify-between items-center group hover:border-blue-500/50 transition`}>
+                                                        <div className="flex-1 mr-3">
+                                                            <span className="text-xs text-slate-400 block uppercase tracking-wider mb-1">{label}</span>
+                                                            {isEditMode ? (
+                                                                <input
+                                                                    type="text"
+                                                                    value={displayValue || ''}
+                                                                    onChange={(e) => {
+                                                                        if (editedDoc) {
+                                                                            setEditedDoc({
+                                                                                ...editedDoc,
+                                                                                [fieldKey]: e.target.value
+                                                                            });
+                                                                        }
+                                                                    }}
+                                                                    className="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                                                                    placeholder={`Enter ${label.toLowerCase()}`}
+                                                                />
+                                                            ) : (
+                                                                <span className="text-lg text-white font-mono font-semibold">{value}</span>
+                                                            )}
+                                                        </div>
+                                                        {!isEditMode && (
+                                                            <button
+                                                                onClick={() => copyToClipboard(value || '', fieldKey)}
+                                                                className={`p-2 rounded-lg transition ${copiedField === fieldKey ? 'bg-green-500/20 text-green-400' : 'bg-slate-700/50 text-slate-400 hover:bg-blue-500/20 hover:text-blue-400'}`}
+                                                                title="Copy to clipboard"
+                                                            >
+                                                                {copiedField === fieldKey ? (
+                                                                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                                                                ) : (
+                                                                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                                                )}
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                );
+                                            };
+
+                                            return (
+                                                <>
+                                                    {/* Identity Section */}
+                                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                        <CopyableField label="Document Number" value={selectedDoc.documentNumber} fieldKey="documentNumber" />
+                                                        <CopyableField label="Country of Issue" value={selectedDoc.countryOfIssue} fieldKey="countryOfIssue" />
+                                                        <CopyableField label="First Name" value={selectedDoc.firstName} fieldKey="firstName" />
+                                                        <CopyableField label="Surname" value={selectedDoc.surname} fieldKey="surname" />
+                                                        <CopyableField label="Date of Birth" value={selectedDoc.dateOfBirth} fieldKey="dateOfBirth" />
+                                                        <CopyableField label="Sex" value={selectedDoc.sex} fieldKey="sex" />
+                                                        <CopyableField label="Nationality" value={selectedDoc.nationality} fieldKey="nationality" />
+                                                        <CopyableField label="Expiry Date" value={selectedDoc.expiryDate} fieldKey="expiryDate" />
+                                                    </div>
+
+                                                    {/* No fields extracted message */}
+                                                    {!selectedDoc.documentNumber && !selectedDoc.firstName && !selectedDoc.surname && !selectedDoc.expiryDate && (
+                                                        <div className="bg-amber-500/10 border border-amber-500/30 p-4 rounded-xl text-amber-400 text-sm">
+                                                            <p className="font-medium">No structured data extracted.</p>
+                                                            <p className="text-amber-500/80 mt-1">The OCR could not identify specific fields. Check the raw data below for details.</p>
+                                                        </div>
+                                                    )}
+
+                                                    {/* Will-specific: Upload Signed Copy */}
+                                                    {selectedDoc.type === DocType.WILL && !selectedDoc.isSigned && (
+                                                        <div className="bg-gradient-to-r from-blue-900/40 to-indigo-900/40 border border-blue-500/30 p-6 rounded-2xl">
+                                                            <div className="flex items-center gap-4 mb-4">
+                                                                <div className="p-3 bg-blue-500/20 rounded-xl text-blue-400">
+                                                                    <Upload className="w-6 h-6" />
+                                                                </div>
+                                                                <div>
+                                                                    <h4 className="text-lg font-bold text-white">Upload Signed Copy</h4>
+                                                                    <p className="text-sm text-slate-400">For this will to be legally binding, you must print, sign with 2 witnesses, and upload the scan.</p>
+                                                                </div>
+                                                            </div>
+                                                            <button
+                                                                onClick={() => fileInputRef.current?.click()}
+                                                                className="w-full py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold transition flex items-center justify-center gap-2 shadow-lg shadow-blue-900/40"
+                                                            >
+                                                                <Camera className="w-5 h-5" />
+                                                                Scan Signed Will
+                                                            </button>
+                                                        </div>
+                                                    )}
+
+                                                    {selectedDoc.type === DocType.WILL && selectedDoc.isSigned && (
+                                                        <div className="bg-emerald-900/20 border border-emerald-500/30 p-4 rounded-xl flex items-center gap-3 text-emerald-400">
+                                                            <ShieldCheck className="w-6 h-6" />
+                                                            <div>
+                                                                <p className="font-bold">Signed Copy Uploaded</p>
+                                                                <p className="text-xs text-emerald-500/70 text-balance">This document is ready for your executors.</p>
+                                                            </div>
+                                                        </div>
+                                                    )}
+
+                                                    {/* Raw Data Accordion */}
+                                                    {selectedDoc.extractedText && (
+                                                        <div className="border border-slate-700 rounded-xl overflow-hidden">
+                                                            <button
+                                                                onClick={() => setShowRawData(!showRawData)}
+                                                                className="w-full flex justify-between items-center p-4 bg-slate-800/30 hover:bg-slate-800/50 transition text-left"
+                                                            >
+                                                                <span className="text-sm font-semibold text-slate-400 uppercase tracking-wide">Raw Extracted Data</span>
+                                                                <svg
+                                                                    xmlns="http://www.w3.org/2000/svg"
+                                                                    width="20"
+                                                                    height="20"
+                                                                    viewBox="0 0 24 24"
+                                                                    fill="none"
+                                                                    stroke="currentColor"
+                                                                    strokeWidth="2"
+                                                                    strokeLinecap="round"
+                                                                    strokeLinejoin="round"
+                                                                    className={`text-slate-500 transition-transform ${showRawData ? 'rotate-180' : ''}`}
+                                                                >
+                                                                    <polyline points="6 9 12 15 18 9"></polyline>
+                                                                </svg>
+                                                            </button>
+                                                            {showRawData && (
+                                                                <div className="bg-slate-950 p-4 border-t border-slate-800">
+                                                                    <pre className="text-xs text-slate-400 font-mono whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto">
+                                                                        {selectedDoc.extractedText}
+                                                                    </pre>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </>
+                                            );
+                                        })()}
+                                    </div>
+                                </div>
+
+                                <div className="p-6 border-t border-slate-800 bg-slate-900 flex justify-between items-center shrink-0">
+                                    <button
+                                        onClick={() => { onDeleteDocument(selectedDoc.id); setSelectedDoc(null); setIsEditMode(false); setEditedDoc(null); }}
+                                        className="flex items-center gap-2 px-4 py-2 text-red-400 hover:text-red-300 text-sm font-medium hover:bg-red-950/30 rounded-lg transition"
+                                    >
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c0 1 1 2 2 2v2" /></svg>
+                                        Delete Document
+                                    </button>
+                                    {isEditMode ? (
+                                        <div className="flex gap-3">
+                                            <button
+                                                onClick={() => { setIsEditMode(false); setEditedDoc(null); }}
+                                                className="px-6 py-2 bg-slate-700 text-white hover:bg-slate-600 rounded-lg font-medium transition"
+                                            >
+                                                Cancel
+                                            </button>
+                                            <button
+                                                onClick={() => {
+                                                    if (editedDoc) {
+                                                        onUpdateDocument(editedDoc);
+                                                        setSelectedDoc(editedDoc);
+                                                        setIsEditMode(false);
+                                                        setEditedDoc(null);
+                                                    }
+                                                }}
+                                                className="px-6 py-2 bg-green-600 text-white hover:bg-green-500 rounded-lg font-bold transition flex items-center gap-2"
+                                            >
+                                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                                                Save Changes
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <button
+                                            onClick={() => { setSelectedDoc(null); setIsEditMode(false); setEditedDoc(null); }}
+                                            className="px-6 py-2 bg-white text-slate-900 hover:bg-slate-200 rounded-lg font-bold transition"
+                                        >
+                                            Done
+                                        </button>
+                                    )}
+                                </div>
                             </div>
                         </div>
                     </div>
-                </div>
-            )}
+                )
+            }
         </div>
     );
 };
