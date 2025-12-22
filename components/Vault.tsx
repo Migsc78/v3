@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { DocumentData, DocType } from '../types';
 import { extractDocumentData } from '../services/aiService';
 import { Search, Upload, Plus, Camera, AlertTriangle, FileText, ShieldCheck, CheckCircle, Heart, HeartPulse, Home, Coins, Building, Award, Users } from './Icons';
@@ -16,13 +16,27 @@ interface VaultProps {
     onAddDocument: (doc: DocumentData) => void;
     onDeleteDocument: (id: string) => void;
     onUpdateDocument: (doc: DocumentData) => void;
+    targetDocId?: string | null;
+    onClearTargetDocId?: () => void;
 }
 
-const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocument, onUpdateDocument }) => {
+const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocument, onUpdateDocument, targetDocId, onClearTargetDocId }) => {
     const [isUploading, setIsUploading] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [uploadError, setUploadError] = useState<string | null>(null);
     const [selectedDoc, setSelectedDoc] = useState<DocumentData | null>(null);
+
+    // Auto-select document if targetDocId is provided
+    useEffect(() => {
+        if (targetDocId) {
+            const target = documents.find(d => d.id === targetDocId);
+            if (target) {
+                setSelectedDoc(target);
+                // Clear the target ID so it doesn't re-trigger or stick
+                if (onClearTargetDocId) onClearTargetDocId();
+            }
+        }
+    }, [targetDocId, documents, onClearTargetDocId]);
     const [showRawData, setShowRawData] = useState(false);
     const [copiedField, setCopiedField] = useState<string | null>(null);
     const [isEditMode, setIsEditMode] = useState(false);

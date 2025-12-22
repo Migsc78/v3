@@ -167,16 +167,30 @@ def run_specialized_extraction(text: str, doc_type: str) -> dict:
                 fields["surname"] = insurer.title() # Using surname as "Insurer" in detail view
                 break
         
-        # Policy Number
-        policy_match = re.search(r"(?:policy|number|ref|id)[\s:.]*([A-Z0-9/-]{5,20})", text, re.I)
-        if policy_match: fields["documentNumber"] = policy_match.group(1).strip()
+        # Policy Number - look for explicit "Policy number:" pattern
+        # First try specific pattern like "Policy number: 12345678"
+        policy_match = re.search(r"policy\s*(?:no|number)[\s:.]+(\d{5,15})", text, re.I)
+        if policy_match:
+            fields["documentNumber"] = policy_match.group(1).strip()
+        else:
+            # Fallback: look for any alphanumeric code after policy-related keywords
+            fallback_match = re.search(r"(?:ref|id|reference)[\s:.]*([A-Z0-9/-]{5,20})", text, re.I)
+            if fallback_match:
+                candidate = fallback_match.group(1).strip()
+                if any(char.isdigit() for char in candidate):
+                    fields["documentNumber"] = candidate
         
         # Dates (Start/Expiry)
         expiry_match = re.search(r"(?:expiry|expires|valid to|end date)[\s:.]*(\d{2}/\d{2}/\d{4})", text, re.I)
         if expiry_match: fields["expiryDate"] = expiry_match.group(1)
         
-        issue_match = re.search(r"(?:issue|start|commences|valid from)[\s:.]*(\d{2}/\d{2}/\d{4})", text, re.I)
-        if issue_match: fields["issueDate"] = issue_match.group(1)
+        # Priority: Commences/Start > Issue/Valid From
+        start_match = re.search(r"(?:commences|start date|effective from)[\s:.]*(\d{2}/\d{2}/\d{4})", text, re.I)
+        if start_match: 
+            fields["issueDate"] = start_match.group(1)
+        else:
+            issue_match = re.search(r"(?:issue|valid from|date)[\s:.]*(\d{2}/\d{2}/\d{4})", text, re.I)
+            if issue_match: fields["issueDate"] = issue_match.group(1)
 
         # Amount
         amount_match = re.search(r"(?:premium|total|paid|sum assured)[\s:.]*(?:£|\$|€)?\s*([\d,]+\.?\d*)", text, re.I)

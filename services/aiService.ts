@@ -143,21 +143,21 @@ export const extractDocumentData = async (base64Image: string, mimeType: string,
             else if (/vehicle|logbook|v5c/i.test(cleanText)) type = DocType.VEHICLE;
             else if (/pension|annuity|retirement/i.test(cleanText)) type = DocType.PENSION;
             else if (/title|deed|land registry|conveyance/i.test(cleanText)) type = DocType.PROPERTY_DEED;
+            else if (/power.?of.?attorney|lpa|attorney/i.test(cleanText)) type = DocType.LPA;
+            else if (/advance.?directive|living.?will/i.test(cleanText)) type = DocType.ADVANCE_DIRECTIVE;
+            else if (/financial|bank|statement/i.test(cleanText)) type = DocType.FINANCIAL;
             else if (/birth.?cert|marriage.?cert|death.?cert|certificate/i.test(cleanText)) {
                 if (/birth|marriage|death/i.test(cleanText)) type = DocType.VITAL_CERT;
                 else if (/insurance/i.test(cleanText)) type = DocType.INSURANCE;
                 else type = DocType.OTHER;
             }
         }
-        else if (/power.?of.?attorney|lpa|attorney/i.test(cleanText)) type = DocType.LPA;
-        else if (/advance.?directive|living.?will/i.test(cleanText)) type = DocType.ADVANCE_DIRECTIVE;
-        else if (/financial|bank|statement/i.test(cleanText)) type = DocType.FINANCIAL;
 
         // 2. Try MRZ Parsing (always attempt, may detect passport even if type detection failed)
         let mrzData: Partial<DocumentData> = parseMRZ(cleanText);
 
-        // If MRZ found data, it's definitely a passport
-        if (mrzData.documentNumber || mrzData.surname) {
+        // If MRZ found data, it's definitely a passport (UNLESS user explicitly selected something else)
+        if ((!userSelectedType || userSelectedType === DocType.OTHER) && (mrzData.documentNumber || mrzData.surname)) {
             type = DocType.PASSPORT;
         }
 
@@ -217,8 +217,8 @@ export const extractDocumentData = async (base64Image: string, mimeType: string,
             surname: specialized.surname || surname,
             documentNumber: specialized.documentNumber || documentNumber,
             dateOfBirth,
-            issueDate,
-            expiryDate,
+            issueDate: specialized.issueDate || issueDate,
+            expiryDate: specialized.expiryDate || expiryDate,
             countryOfIssue,
             nationality,
             sex,

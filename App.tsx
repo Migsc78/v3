@@ -64,12 +64,30 @@ const App = () => {
 
   const daysUntilCheckIn = Math.floor(dmsConfig.checkInFrequencyDays - (Date.now() - dmsConfig.lastCheckIn) / (1000 * 60 * 60 * 24));
 
+  const [targetDocId, setTargetDocId] = useState<string | null>(null);
+
   const renderView = () => {
     switch (currentView) {
       case AppView.DASHBOARD:
-        return <Dashboard documents={documents} daysUntilCheckIn={daysUntilCheckIn} setView={setCurrentView} />;
+        return (
+          <Dashboard
+            documents={documents}
+            daysUntilCheckIn={daysUntilCheckIn}
+            setView={setCurrentView}
+            setTargetDocId={setTargetDocId}
+          />
+        );
       case AppView.VAULT:
-        return <Vault documents={documents} onAddDocument={addDocument} onDeleteDocument={deleteDocument} onUpdateDocument={updateDocument} />;
+        return (
+          <Vault
+            documents={documents}
+            onAddDocument={addDocument}
+            onDeleteDocument={deleteDocument}
+            onUpdateDocument={updateDocument}
+            targetDocId={targetDocId}
+            onClearTargetDocId={() => setTargetDocId(null)}
+          />
+        );
       case AppView.DEAD_MAN_SWITCH:
         return <DeadManSwitch config={dmsConfig} onUpdateConfig={setDmsConfig} documents={documents} />;
       case AppView.WILL_WIZARD:
