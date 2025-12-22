@@ -96,7 +96,7 @@ const parseMRZ = (text: string): Partial<DocumentData> => {
 /**
  * Extracts structured data from a document image using the local Python Backend.
  */
-export const extractDocumentData = async (base64Image: string, mimeType: string): Promise<Partial<DocumentData>> => {
+export const extractDocumentData = async (base64Image: string, mimeType: string, userSelectedType?: DocType): Promise<Partial<DocumentData>> => {
     try {
         // Convert base64 to Blob for upload
         const byteCharacters = atob(base64Image);
@@ -109,7 +109,12 @@ export const extractDocumentData = async (base64Image: string, mimeType: string)
 
         // Create FormData
         const formData = new FormData();
-        formData.append('file', blob, 'image.jpg');
+        const extension = mimeType === 'application/pdf' ? 'pdf' : 'jpg';
+        formData.append('file', blob, `upload.${extension}`);
+
+        if (userSelectedType) {
+            formData.append('doc_type', userSelectedType);
+        }
 
         // Call Backend
         const response = await fetch('/api/analyze', {
@@ -123,15 +128,29 @@ export const extractDocumentData = async (base64Image: string, mimeType: string)
 
         const data = await response.json();
         const cleanText = data.raw_text || "";
+        const isOptimized = data.is_optimized_mrz;
 
         // 1. Identify Document Type (fuzzy matching for OCR errors)
-        let type = DocType.OTHER;
-        // Fuzzy passport detection: passp, passep, pasbp etc
-        if (/pas+[sbepo]+rt|passeport/i.test(cleanText)) type = DocType.PASSPORT;
-        else if (/driver.?s.?licen[sc]e|driving.?licen[sc]e/i.test(cleanText)) type = DocType.ID_CARD;
-        else if (/insurance|policy/i.test(cleanText)) type = DocType.INSURANCE;
-        else if (/will|testament/i.test(cleanText)) type = DocType.WILL;
-        else if (/vehicle|logbook|v5c/i.test(cleanText)) type = DocType.VEHICLE;
+        let type = userSelectedType || DocType.OTHER;
+        if (isOptimized) {
+            type = DocType.PASSPORT;
+        } else if (!userSelectedType) {
+            // Fuzzy detection as fallback if user didn't select
+            if (/pas+[sbepo]+rt|passeport/i.test(cleanText)) type = DocType.PASSPORT;
+            else if (/driver.?s.?licen[sc]e|driving.?licen[sc]e/i.test(cleanText)) type = DocType.ID_CARD;
+            else if (/insurance|policy/i.test(cleanText)) type = DocType.INSURANCE;
+            else if (/will|testament/i.test(cleanText)) type = DocType.WILL;
+            else if (/vehicle|logbook|v5c/i.test(cleanText)) type = DocType.VEHICLE;
+            else if (/pension|annuity|retirement/i.test(cleanText)) type = DocType.PENSION;
+            else if (/title|deed|land registry|conveyance/i.test(cleanText)) type = DocType.PROPERTY_DEED;
+            else if (/birth.?cert|marriage.?cert|death.?cert|certificate/i.test(cleanText)) {
+                if (/birth|marriage|death/i.test(cleanText)) type = DocType.VITAL_CERT;
+                else if (/insurance/i.test(cleanText)) type = DocType.INSURANCE;
+                else type = DocType.OTHER;
+            }
+        }
+        else if (/power.?of.?attorney|lpa|attorney/i.test(cleanText)) type = DocType.LPA;
+        else if (/advance.?directive|living.?will/i.test(cleanText)) type = DocType.ADVANCE_DIRECTIVE;
         else if (/financial|bank|statement/i.test(cleanText)) type = DocType.FINANCIAL;
 
         // 2. Try MRZ Parsing (always attempt, may detect passport even if type detection failed)
@@ -183,14 +202,20 @@ export const extractDocumentData = async (base64Image: string, mimeType: string)
         }
 
         // Generate Summary
-        const summary = `${type} - ${firstName || ''} ${surname || ''}`.trim() || `Scanned ${type}`;
+        const summary = `${type} - ${firstName || surname || ''}`.trim() || `Scanned ${type}`;
+
+        // Use rendered preview from backend if available (for PDFs)
+        const finalImageUrl = data.preview_image || `data:${mimeType};base64,${base64Image}`;
+
+        // Specialized fields from targeted analysis
+        const specialized = data.specialized_fields || {};
 
         return {
             title: `${type} Scan`,
             type,
-            documentNumber,
-            firstName,
-            surname,
+            firstName: specialized.firstName || firstName,
+            surname: specialized.surname || surname,
+            documentNumber: specialized.documentNumber || documentNumber,
             dateOfBirth,
             issueDate,
             expiryDate,
@@ -198,7 +223,9 @@ export const extractDocumentData = async (base64Image: string, mimeType: string)
             nationality,
             sex,
             extractedText: cleanText,
-            summary
+            summary,
+            imageUrl: finalImageUrl,
+            metadata: specialized.metadata || {}
         };
 
     } catch (error) {

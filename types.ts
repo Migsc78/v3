@@ -3,6 +3,11 @@ export enum DocType {
   ID_CARD = 'ID Card',
   INSURANCE = 'Insurance Policy',
   WILL = 'Will & Testament',
+  LPA = 'Power of Attorney (LPA)',
+  ADVANCE_DIRECTIVE = 'Advance Directive',
+  PENSION = 'Pension Statement',
+  PROPERTY_DEED = 'Title Deed',
+  VITAL_CERT = 'Vital Certificate',
   VEHICLE = 'Vehicle Logbook',
   FINANCIAL = 'Financial',
   OTHER = 'Other'

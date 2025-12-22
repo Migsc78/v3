@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { DocumentData, DocType } from '../types';
 import { extractDocumentData } from '../services/aiService';
-import { Search, Upload, Plus, Camera, AlertTriangle, FileText, ShieldCheck, CheckCircle } from './Icons';
+import { Search, Upload, Plus, Camera, AlertTriangle, FileText, ShieldCheck, CheckCircle, Heart, HeartPulse, Home, Coins, Building, Award, Users } from './Icons';
 
 // Pencil/Edit icon component
 const EditIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -27,7 +27,18 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
     const [copiedField, setCopiedField] = useState<string | null>(null);
     const [isEditMode, setIsEditMode] = useState(false);
     const [editedDoc, setEditedDoc] = useState<DocumentData | null>(null);
+    const [isSelectingType, setIsSelectingType] = useState(false);
+    const [preSelectedType, setPreSelectedType] = useState<DocType | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
+
+    const handleTypeSelect = (type: DocType) => {
+        setPreSelectedType(type);
+        setIsSelectingType(false);
+        // Short delay to ensure state update doesn't interfere with file picker
+        setTimeout(() => {
+            fileInputRef.current?.click();
+        }, 100);
+    };
 
     const copyToClipboard = async (value: string, fieldName: string) => {
         try {
@@ -41,31 +52,28 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
 
     const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
-        if (!file) return;
+        if (!file) {
+            setPreSelectedType(null);
+            return;
+        }
 
         setIsUploading(true);
         setUploadError(null);
 
         try {
-            // Convert to base64
             const reader = new FileReader();
             reader.onloadend = async () => {
                 const base64String = reader.result as string;
                 const base64Data = base64String.split(',')[1];
 
                 try {
-                    // World-Class Feature: If we are in a Will's detail modal and it's unsigned, 
-                    // this upload is treated as the "Signed Scan"
                     if (selectedDoc && selectedDoc.type === DocType.WILL && !selectedDoc.isSigned) {
                         const updatedDoc: DocumentData = {
                             ...selectedDoc,
-                            imageUrl: base64String, // Replace preview with signed scan
+                            imageUrl: base64String,
                             isSigned: true,
                             summary: selectedDoc.summary + " (Signed copy uploaded)",
-                            metadata: {
-                                ...selectedDoc.metadata,
-                                signedAt: Date.now()
-                            }
+                            metadata: { ...selectedDoc.metadata, signedAt: Date.now() }
                         };
                         onUpdateDocument(updatedDoc);
                         setSelectedDoc(updatedDoc);
@@ -73,13 +81,13 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
                         return;
                     }
 
-                    const extracted = await extractDocumentData(base64Data, file.type);
+                    const extracted = await extractDocumentData(base64Data, file.type, preSelectedType || undefined);
+                    const finalType = preSelectedType || extracted.type || DocType.OTHER;
 
                     const newDoc: DocumentData = {
                         id: Date.now().toString(),
-                        title: extracted.title || "New Document",
-                        type: extracted.type || DocType.OTHER,
-                        // Structured fields
+                        title: extracted.title || `New ${finalType}`,
+                        type: finalType,
                         documentNumber: extracted.documentNumber,
                         firstName: extracted.firstName,
                         surname: extracted.surname,
@@ -89,14 +97,14 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
                         countryOfIssue: extracted.countryOfIssue,
                         nationality: extracted.nationality,
                         sex: extracted.sex,
-                        // Raw data
                         extractedText: extracted.extractedText || "",
                         summary: extracted.summary || "",
-                        imageUrl: base64String,
+                        imageUrl: extracted.imageUrl || base64String,
                         createdAt: Date.now()
                     };
 
                     onAddDocument(newDoc);
+                    setPreSelectedType(null);
                 } catch (err) {
                     console.error(err);
                     setUploadError("Failed to analyze document. Please try again.");
@@ -119,6 +127,48 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
 
     return (
         <div className="max-w-6xl mx-auto">
+            {/* Type Selection Modal */}
+            {isSelectingType && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md animate-in fade-in duration-300">
+                    <div className="bg-slate-900 border border-slate-700/50 rounded-3xl p-8 max-w-xl w-full shadow-2xl relative overflow-hidden group">
+                        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600"></div>
+                        <button
+                            onClick={() => setIsSelectingType(false)}
+                            className="absolute top-4 right-4 text-slate-500 hover:text-white transition p-2"
+                        >
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                        </button>
+
+                        <h2 className="text-2xl font-bold text-white mb-2">What are you uploading?</h2>
+                        <p className="text-slate-400 mb-8">Selecting the right category ensures high-precision analysis.</p>
+
+                        <div className="grid grid-cols-2 gap-4">
+                            {[
+                                { type: DocType.PASSPORT, icon: <Award className="w-5 h-5" />, label: "Passport" },
+                                { type: DocType.ID_CARD, icon: <Award className="w-5 h-5" />, label: "ID Card" },
+                                { type: DocType.INSURANCE, icon: <HeartPulse className="w-5 h-5" />, label: "Insurance Policy" },
+                                { type: DocType.WILL, icon: <ShieldCheck className="w-5 h-5" />, label: "Signed Will" },
+                                { type: DocType.LPA, icon: <ShieldCheck className="w-5 h-5" />, label: "Power of Attorney" },
+                                { type: DocType.PENSION, icon: <Coins className="w-5 h-5" />, label: "Pension" },
+                                { type: DocType.PROPERTY_DEED, icon: <Building className="w-5 h-5" />, label: "Property Deed" },
+                                { type: DocType.OTHER, icon: <FileText className="w-5 h-5" />, label: "Generic Document" },
+                            ].map((item) => (
+                                <button
+                                    key={item.type}
+                                    onClick={() => handleTypeSelect(item.type)}
+                                    className="flex items-center gap-3 p-4 bg-slate-800/50 border border-slate-700/50 hover:border-blue-500 hover:bg-slate-800 rounded-2xl transition group/item"
+                                >
+                                    <div className="p-2 bg-slate-700/50 group-hover/item:bg-blue-500/20 group-hover/item:text-blue-400 rounded-lg transition text-slate-400">
+                                        {item.icon}
+                                    </div>
+                                    <span className="font-semibold text-slate-200 group-hover/item:text-white">{item.label}</span>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
+
             <header className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
                 <div>
                     <h1 className="text-3xl font-bold text-white mb-2">Secure Vault</h1>
@@ -127,7 +177,7 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
 
                 <div className="flex gap-3">
                     <button
-                        onClick={() => fileInputRef.current?.click()}
+                        onClick={() => setIsSelectingType(true)}
                         disabled={isUploading}
                         className={`flex items-center px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-medium transition shadow-lg shadow-blue-900/20 ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}
                     >
@@ -144,7 +194,7 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
                         type="file"
                         ref={fileInputRef}
                         className="hidden"
-                        accept="image/*"
+                        accept="image/*,application/pdf"
                         onChange={handleFileUpload}
                     />
                 </div>
@@ -177,6 +227,30 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
                     const isExpiringSoon = doc.expiryDate && new Date(doc.expiryDate) < new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
                     const isExpired = doc.expiryDate && new Date(doc.expiryDate) < new Date();
 
+                    const getDocIcon = () => {
+                        switch (doc.type) {
+                            case DocType.PASSPORT:
+                            case DocType.ID_CARD:
+                                return <Award className="w-6 h-6" />;
+                            case DocType.WILL:
+                            case DocType.LPA:
+                            case DocType.ADVANCE_DIRECTIVE:
+                                return <ShieldCheck className="w-6 h-6" />;
+                            case DocType.INSURANCE:
+                                return <HeartPulse className="w-6 h-6" />;
+                            case DocType.PENSION:
+                            case DocType.FINANCIAL:
+                                return <Coins className="w-6 h-6" />;
+                            case DocType.PROPERTY_DEED:
+                            case DocType.VEHICLE:
+                                return <Building className="w-6 h-6" />;
+                            case DocType.VITAL_CERT:
+                                return <Award className="w-6 h-6" />;
+                            default:
+                                return <FileText className="w-6 h-6" />;
+                        }
+                    };
+
                     return (
                         <div key={doc.id} className="group bg-slate-800/50 border border-slate-700/50 hover:border-blue-500/50 rounded-2xl p-5 transition-all duration-300 hover:shadow-xl hover:shadow-blue-900/10 flex flex-col h-full">
                             <div className="flex justify-between items-start mb-4">
@@ -185,7 +259,7 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
                                     className="p-2 bg-slate-700/50 rounded-lg text-blue-400 hover:bg-slate-600 hover:text-white transition cursor-pointer"
                                     title="View Details"
                                 >
-                                    <FileText className="w-6 h-6" />
+                                    {getDocIcon()}
                                 </button>
                                 <div className="flex gap-2">
                                     {(isExpiringSoon || isExpired) && (
@@ -361,13 +435,34 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
                                                 <>
                                                     {/* Identity Section */}
                                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                                        <CopyableField label="Document Number" value={selectedDoc.documentNumber} fieldKey="documentNumber" />
-                                                        <CopyableField label="Country of Issue" value={selectedDoc.countryOfIssue} fieldKey="countryOfIssue" />
-                                                        <CopyableField label="First Name" value={selectedDoc.firstName} fieldKey="firstName" />
-                                                        <CopyableField label="Surname" value={selectedDoc.surname} fieldKey="surname" />
-                                                        <CopyableField label="Date of Birth" value={selectedDoc.dateOfBirth} fieldKey="dateOfBirth" />
-                                                        <CopyableField label="Sex" value={selectedDoc.sex} fieldKey="sex" />
-                                                        <CopyableField label="Nationality" value={selectedDoc.nationality} fieldKey="nationality" />
+                                                        <CopyableField
+                                                            label={selectedDoc.type === DocType.INSURANCE ? "Policy Number" : "Document Number"}
+                                                            value={selectedDoc.documentNumber}
+                                                            fieldKey="documentNumber"
+                                                        />
+                                                        {selectedDoc.type !== DocType.INSURANCE && (
+                                                            <CopyableField label="Country of Issue" value={selectedDoc.countryOfIssue} fieldKey="countryOfIssue" />
+                                                        )}
+                                                        {selectedDoc.type !== DocType.INSURANCE && (
+                                                            <CopyableField label="First Name" value={selectedDoc.firstName} fieldKey="firstName" />
+                                                        )}
+                                                        <CopyableField
+                                                            label={selectedDoc.type === DocType.INSURANCE ? "Insurer" : "Surname"}
+                                                            value={selectedDoc.surname}
+                                                            fieldKey="surname"
+                                                        />
+                                                        {selectedDoc.type !== DocType.INSURANCE && (
+                                                            <>
+                                                                <CopyableField label="Date of Birth" value={selectedDoc.dateOfBirth} fieldKey="dateOfBirth" />
+                                                                <CopyableField label="Sex" value={selectedDoc.sex} fieldKey="sex" />
+                                                                <CopyableField label="Nationality" value={selectedDoc.nationality} fieldKey="nationality" />
+                                                            </>
+                                                        )}
+                                                        <CopyableField
+                                                            label={selectedDoc.type === DocType.INSURANCE ? "Start Date" : "Issue Date"}
+                                                            value={selectedDoc.issueDate}
+                                                            fieldKey="issueDate"
+                                                        />
                                                         <CopyableField label="Expiry Date" value={selectedDoc.expiryDate} fieldKey="expiryDate" />
                                                     </div>
 
