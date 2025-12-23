@@ -103,48 +103,49 @@ async def analyze_document(
 
         h, w = img.shape[:2]
         
-        # 3. Passport MRZ Logic (Guaranteed to stay perfect for ACTUAL passports)
+        # 3. Passport MRZ Logic - OPTIMIZED: For passports, ONLY scan MRZ zone
         mrz_full_text = ""
-        is_passport_mrz = False
         
-        # ONLY run aggressive MRZ if user said "Passport" or left it empty
-        if is_passport or doc_type is None:
-            mrz_h_start = int(h * 0.7)
+        if is_passport:
+            print("Passport detected - using MRZ-ONLY fast path...", flush=True)
+            # Crop bottom 30% for MRZ
+            mrz_h_start = int(h * 0.70)
             mrz_crop = img[mrz_h_start:h, 0:w]
-            target_w = 1400
+            
+            # Resize to optimal width (1400px max)
+            target_w = min(1400, w)
             ratio = target_w / w
             mrz_crop = cv2.resize(mrz_crop, (target_w, int(mrz_crop.shape[0] * ratio)), interpolation=cv2.INTER_CUBIC)
+            
+            # Convert to grayscale for better OCR
             mrz_gray = cv2.cvtColor(mrz_crop, cv2.COLOR_BGR2GRAY)
             cv2.imwrite(mrz_debug_path, mrz_gray)
             
+            # OCR ONLY on the small MRZ zone - this is FAST
             mrz_results = reader.readtext(mrz_debug_path)
             mrz_raw_text = [item[1] for item in mrz_results]
             mrz_full_text = "\n".join(mrz_raw_text)
             
-            # More strict check if NOT a passport to avoid false positives
-            mrz_threshold = 20 if not is_passport else 10
-            is_passport_mrz = "P<" in mrz_full_text or mrz_full_text.count("<") > mrz_threshold
+            print(f"MRZ extraction complete. Found {len(mrz_full_text)} chars.", flush=True)
             
-            if is_passport_mrz and is_passport:
-                print("Passport MRZ identified and extracted.", flush=True)
-                return {
-                    "raw_text": mrz_full_text,
-                    "is_optimized_mrz": True,
-                    "preview_image": contents_to_base64(debug_image_path)
-                }
-
-        # 4. Full Page Scan Fallback
-        print("Performing full page high-res scan...", flush=True)
+            # Return immediately - NO full page scan for passports!
+            return {
+                "raw_text": mrz_full_text,
+                "is_optimized_mrz": True,
+                "preview_image": contents_to_base64(debug_image_path)
+            }
+        
+        # 4. For non-passport documents: Full Page Scan
+        print("Non-passport document. Performing full page scan...", flush=True)
         full_results = reader.readtext(debug_image_path)
         full_raw_text = [item[1] for item in full_results]
         full_text = "\n".join(full_raw_text)
         
-        total_text = mrz_full_text + "\n" + full_text
-        specialized_fields = run_specialized_extraction(total_text, doc_type)
+        specialized_fields = run_specialized_extraction(full_text, doc_type)
 
         return {
-            "raw_text": total_text,
-            "is_optimized_mrz": is_passport_mrz if is_passport else False, # Force false if not passport
+            "raw_text": full_text,
+            "is_optimized_mrz": False,
             "preview_image": contents_to_base64(debug_image_path),
             "specialized_fields": specialized_fields
         }

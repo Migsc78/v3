@@ -10,6 +10,7 @@ export enum DocType {
   VITAL_CERT = 'Vital Certificate',
   VEHICLE = 'Vehicle Logbook',
   FINANCIAL = 'Financial',
+  DEAD_MAN_SWITCH = 'Dead Man Switch System',
   OTHER = 'Other'
 }
 
@@ -34,7 +35,18 @@ export interface DocumentData {
   imageUrl: string;
   createdAt: number;
   isSigned?: boolean;
-  metadata?: any;
+  metadata?: {
+    // Insurance
+    coverageType?: string;
+    commencementDate?: string;
+    policyType?: string;
+    provider?: string;
+    // Will
+    executor?: string;
+    beneficiaries?: string;
+    storageLocation?: string;
+    [key: string]: any;
+  };
 }
 
 export interface NextOfKin {
@@ -58,5 +70,56 @@ export enum AppView {
   VAULT = 'vault',
   WILL_WIZARD = 'will_wizard',
   DEAD_MAN_SWITCH = 'dead_man_switch',
+  NOTIFICATIONS = 'notifications',
   SETTINGS = 'settings'
+}
+
+// -- Notification System Types --
+
+export enum NotificationChannel {
+  EMAIL = 'Email',
+  SMS = 'SMS',
+  WHATSAPP = 'WhatsApp',
+  PUSH = 'Push Notification',
+  WEBHOOK = 'Webhook',
+  BOT_CALL = 'Bot Call'
+}
+
+export enum NotificationTrigger {
+  EXPIRY_1_DAY = '1 Day Before',
+  EXPIRY_1_WEEK = '1 Week Before',
+  EXPIRY_1_MONTH = '1 Month Before',
+  CUSTOM = 'Custom',
+  DMS_CHECK_IN = 'DMS Check-In Required'
+}
+
+export enum TimeUnit {
+  DAYS = 'Days',
+  WEEKS = 'Weeks',
+  MONTHS = 'Months',
+  YEARS = 'Years'
+}
+
+// A single preference rule (e.g., "Send SMS 30 days before")
+export interface NotificationPreference {
+  channels: NotificationChannel[];
+  enabled: boolean;
+  customAmount?: number;
+  customUnit?: TimeUnit;
+}
+
+export interface NotificationChannelConfig {
+  enabled: boolean;
+  value: string; // email, phone number, or webhook URL
+}
+
+export interface NotificationSettings {
+  // Global channel configuration (e.g. user's phone number)
+  channels: Record<NotificationChannel, NotificationChannelConfig>;
+
+  // Default rules per document type (e.g. "All Passports")
+  defaults: Partial<Record<DocType, Partial<Record<NotificationTrigger, NotificationPreference>>>>;
+
+  // Specific document overrides (DocID -> Trigger -> Preference)
+  overrides: Record<string, Partial<Record<NotificationTrigger, NotificationPreference>>>;
 }

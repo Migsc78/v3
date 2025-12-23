@@ -274,6 +274,28 @@ const WillWizard: React.FC<WillWizardProps> = ({ onSaveWill }) => {
     const handleSaveToVault = () => {
         if (!generatedWill || !onSaveWill) return;
 
+        // Generate a simple SVG preview image mimicking a document
+        const previewSvg = `
+            <svg width="200" height="280" viewBox="0 0 200 280" xmlns="http://www.w3.org/2000/svg">
+                <rect width="200" height="280" fill="white"/>
+                <text x="20" y="40" font-family="serif" font-size="16" font-weight="bold" fill="black">Last Will</text>
+                <text x="20" y="60" font-family="serif" font-size="16" font-weight="bold" fill="black">& Testament</text>
+                <line x1="20" y1="70" x2="180" y2="70" stroke="black" stroke-width="1"/>
+                <text x="20" y="90" font-family="sans-serif" font-size="10" fill="gray">Prepared for:</text>
+                <text x="20" y="105" font-family="serif" font-size="12" fill="black">${data.testator.fullName}</text>
+                <rect x="20" y="120" width="160" height="2" fill="#eee"/>
+                <rect x="20" y="130" width="140" height="2" fill="#eee"/>
+                <rect x="20" y="140" width="150" height="2" fill="#eee"/>
+                <rect x="20" y="150" width="130" height="2" fill="#eee"/>
+                <text x="20" y="250" font-family="sans-serif" font-size="8" fill="gray">${new Date().toLocaleDateString()}</text>
+            </svg>
+        `;
+        const previewUrl = `data:image/svg+xml;base64,${btoa(previewSvg)}`;
+
+        // Map complex data to flat strings for display in Vault
+        const executorNames = data.executors.map(e => e.fullName).join(', ');
+        const beneficiaryNames = data.residue.primaryBeneficiaries.map(b => b.beneficiary.fullName).join(', ');
+
         const newDoc: DocumentData = {
             id: `will_${Date.now()}`,
             title: `Will & Testament - ${data.testator.fullName}`,
@@ -282,12 +304,15 @@ const WillWizard: React.FC<WillWizardProps> = ({ onSaveWill }) => {
             surname: data.testator.fullName.split(' ').slice(1).join(' '),
             extractedText: generatedWill,
             summary: `Automated UK Legal Will for ${data.testator.fullName}. Prepared on ${new Date().toLocaleDateString()}.`,
-            imageUrl: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&q=80&w=200', // Scale image for will
+            imageUrl: previewUrl,
             createdAt: Date.now(),
             isSigned: false,
             metadata: {
                 willInstructions: data,
-                isWillGenerator: true
+                isWillGenerator: true,
+                executor: executorNames,
+                beneficiaries: beneficiaryNames, // Populate explicitly for Vault UI
+                storageLocation: 'Digital Vault (Draft)'
             }
         };
 

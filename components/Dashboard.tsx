@@ -14,9 +14,18 @@ const Dashboard: React.FC<DashboardProps> = ({ documents, daysUntilCheckIn, setV
 
     return (
         <div className="max-w-6xl mx-auto space-y-8">
-            <header className="mb-8">
-                <h1 className="text-3xl font-bold text-white">Welcome Back, User</h1>
-                <p className="text-slate-400">Your legacy is secure. Here is your daily briefing.</p>
+            <header className="mb-8 flex justify-between items-center">
+                <div>
+                    <h1 className="text-3xl font-bold text-white">Welcome Back, User</h1>
+                    <p className="text-slate-400">Your legacy is secure. Here is your daily briefing.</p>
+                </div>
+                <button
+                    onClick={() => setView(AppView.NOTIFICATIONS)}
+                    className="p-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl border border-slate-700 transition"
+                    title="Notification Settings"
+                >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+                </button>
             </header>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

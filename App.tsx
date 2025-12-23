@@ -4,7 +4,8 @@ import Vault from './components/Vault';
 import DeadManSwitch from './components/DeadManSwitch';
 import WillWizard from './components/WillWizard';
 import Dashboard from './components/Dashboard';
-import { AppView, DocumentData, DeadManSwitchConfig, DocType } from './types';
+import NotificationCenter from './components/NotificationCenter';
+import { AppView, DocumentData, DeadManSwitchConfig, DocType, NotificationSettings } from './types';
 
 // Mock initial data
 const INITIAL_DOCS: DocumentData[] = [];
@@ -14,6 +15,12 @@ const INITIAL_CONFIG: DeadManSwitchConfig = {
   nextOfKin: [],
   isActive: true,
   messageToKin: ""
+};
+
+const INITIAL_NOTIFICATIONS: NotificationSettings = {
+  channels: {} as any, // Will be populated by default channels in component if empty
+  defaults: {},
+  overrides: {}
 };
 
 const App = () => {
@@ -38,6 +45,15 @@ const App = () => {
     }
   });
 
+  const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>(() => {
+    const saved = localStorage.getItem('lv_notifications');
+    try {
+      return saved ? JSON.parse(saved) : INITIAL_NOTIFICATIONS;
+    } catch (e) {
+      return INITIAL_NOTIFICATIONS;
+    }
+  });
+
   // Persistence effects
   useEffect(() => {
     localStorage.setItem('lv_documents', JSON.stringify(documents));
@@ -46,6 +62,10 @@ const App = () => {
   useEffect(() => {
     localStorage.setItem('lv_config', JSON.stringify(dmsConfig));
   }, [dmsConfig]);
+
+  useEffect(() => {
+    localStorage.setItem('lv_notifications', JSON.stringify(notificationSettings));
+  }, [notificationSettings]);
 
   const addDocument = (doc: DocumentData) => {
     setDocuments(prev => [doc, ...prev]);
@@ -86,12 +106,16 @@ const App = () => {
             onUpdateDocument={updateDocument}
             targetDocId={targetDocId}
             onClearTargetDocId={() => setTargetDocId(null)}
+            notificationSettings={notificationSettings}
+            onUpdateNotificationSettings={setNotificationSettings}
           />
         );
       case AppView.DEAD_MAN_SWITCH:
         return <DeadManSwitch config={dmsConfig} onUpdateConfig={setDmsConfig} documents={documents} />;
       case AppView.WILL_WIZARD:
         return <WillWizard onSaveWill={addDocument} />;
+      case AppView.NOTIFICATIONS:
+        return <NotificationCenter settings={notificationSettings} onUpdateSettings={setNotificationSettings} />;
       default:
         return <div className="text-white">View not found</div>;
     }

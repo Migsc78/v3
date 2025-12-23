@@ -172,6 +172,84 @@ export const extractDocumentData = async (base64Image: string, mimeType: string,
         let nationality = mrzData.nationality;
         let sex = mrzData.sex;
 
+        const metadata: any = {};
+
+        // --- SPECIFIC EXTRACTORS ---
+
+        // INSURANCE: Provider, Policy Type, Commencement, Coverage Type
+        if (type === DocType.INSURANCE || /insurance/i.test(cleanText)) {
+            console.log("Extracting Insurance fields from:", cleanText.substring(0, 800));
+
+            // Provider (Heuristic: Coverwise specific or generic)
+            if (/coverwise/i.test(cleanText)) {
+                metadata.provider = "Coverwise";
+            } else {
+                const provMatch = cleanText.match(/(?:insurer|provider|underwritten by|issued by)[:\s]+([A-Za-z\s]{2,50})/i);
+                if (provMatch) metadata.provider = provMatch[1].trim().split(/\s+(?:policy|number|period)/i)[0].trim();
+            }
+
+            // Policy Type - Capture EVERYTHING (approx 80 chars) then cleanup
+            const typeMatch = cleanText.match(/policy\s*type[:\s]+(.{3,80})/i);
+            if (typeMatch) {
+                // Stop at next field keyword
+                const val = typeMatch[1].split(/\s+(?:geographical|number|product|period|expires|other)/i)[0];
+                metadata.policyType = val.trim();
+            } else {
+                // Fallback: Product type  
+                const prodMatch = cleanText.match(/product\s*type[:\s]+(.{3,80})/i);
+                if (prodMatch) {
+                    const val = prodMatch[1].split(/\s+(?:policy|geographical|number|period|expires|other)/i)[0];
+                    metadata.policyType = val.trim();
+                }
+            }
+
+            // Commencement Date
+            const commMatch = cleanText.match(/(?:period\s+of\s+insurance\s+)?commences?[:\s]+(\d{1,2}\s*[\/\-\.]\s*\d{1,2}\s*[\/\-\.]\s*\d{2,4})/i);
+            if (commMatch) {
+                metadata.commencementDate = commMatch[1].replace(/\s/g, '').replace(/\./g, '/').replace(/-/g, '/');
+            } else {
+                // Fallback: effective date, start date, cover from
+                const effMatch = cleanText.match(/(?:effective|start|cover(?:age)?\s+from)[:\s]+(\d{1,2}\s*[\/\-\.]\s*\d{1,2}\s*[\/\-\.]\s*\d{2,4})/i);
+                if (effMatch) metadata.commencementDate = effMatch[1].replace(/\s/g, '').replace(/\./g, '/').replace(/-/g, '/');
+            }
+
+            // Expiry Date (Insurance specific)
+            const expMatch = cleanText.match(/(?:expires?|expiry\s+date|end\s+date)[:\s]+(\d{1,2}\s*[\/\-\.]\s*\d{1,2}\s*[\/\-\.]\s*\d{2,4})/i);
+            if (expMatch) {
+                expiryDate = expMatch[1].replace(/\s/g, '').replace(/\./g, '/').replace(/-/g, '/');
+            }
+
+            // Coverage Type / Geographical Area - Capture EVERYTHING (approx 80 chars) then cleanup
+            const geoMatch = cleanText.match(/(?:geographical\s*area|coverage\s*area)[:\s]+(.{3,80})/i);
+            if (geoMatch) {
+                const val = geoMatch[1].split(/\s+(?:other|number|policy|product|period)/i)[0];
+                metadata.coverageType = val.trim();
+            }
+
+            console.log("Insurance extraction result:", metadata);
+            console.log("Insurance expiry:", expiryDate);
+        }
+
+        // PASSPORT: Issue Date
+        if (!issueDate) {
+            // "Date of issue" or "Data de emissao" (Portuguese)
+            const issueMatch = cleanText.match(/(?:issue|issued|start date|date of issue|data de emissao)[\s:.]*(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})/i);
+            if (issueMatch) issueDate = issueMatch[1];
+        }
+
+        // WILL: Executor, Beneficiaries
+        if (type === DocType.WILL || /will|testament/i.test(cleanText)) {
+            // Executor: "I APPOINT [NAME] of"
+            const execMatch = cleanText.match(/(?:appoint|appoints)\s+([A-Z\s]+?)\s+(?:of|to be)/i);
+            if (execMatch) metadata.executor = execMatch[1].trim();
+
+            // Beneficiaries: Look for "residue" or "give"
+            const benMatch = cleanText.match(/(?:residue|beneficiar).*?(?:to)\s+([A-Z\s,]+)(?:\.|;)/i);
+            if (benMatch) metadata.beneficiaries = benMatch[1].trim();
+        }
+
+        // --- GENERIC FALLBACKS ---
+
         // Fallback for document number
         if (!documentNumber) {
             const docMatch = cleanText.match(/(?:document|passport|policy|certificate).?(?:no|number|#)?[\s:.]*([A-Z0-9]{6,15})/i);
@@ -187,11 +265,6 @@ export const extractDocumentData = async (base64Image: string, mimeType: string,
             expiryDate = expiryMatch ? expiryMatch[1] : (allDates.length > 0 ? allDates[allDates.length - 1] : undefined);
         }
 
-        if (!issueDate) {
-            const issueMatch = cleanText.match(/(?:issue|issued|start date|date of issue)[\s:.]*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})/i);
-            issueDate = issueMatch ? issueMatch[1] : undefined;
-        }
-
         // Fallback for names (very basic heuristic)
         if (!firstName || !surname) {
             const nameMatch = cleanText.match(/(?:surname|family name)[\s:.]*([A-Za-z]+)/i);
@@ -202,10 +275,11 @@ export const extractDocumentData = async (base64Image: string, mimeType: string,
         }
 
         // Generate Summary
-        const summary = `${type} - ${firstName || surname || ''}`.trim() || `Scanned ${type}`;
+        const summary = `${type} - ${firstName || surname || metadata.provider || ''}`.trim() || `Scanned ${type}`;
 
         // Use rendered preview from backend if available (for PDFs)
-        const finalImageUrl = data.preview_image || `data:${mimeType};base64,${base64Image}`;
+        // FORCE using the uploaded image for preview if not PDF to avoid generic icons unless backend explicitly sent a preview
+        const finalImageUrl = (mimeType === 'application/pdf' && data.preview_image) ? data.preview_image : `data:${mimeType};base64,${base64Image}`;
 
         // Specialized fields from targeted analysis
         const specialized = data.specialized_fields || {};
@@ -225,7 +299,7 @@ export const extractDocumentData = async (base64Image: string, mimeType: string,
             extractedText: cleanText,
             summary,
             imageUrl: finalImageUrl,
-            metadata: specialized.metadata || {}
+            metadata: { ...(specialized.metadata || {}), ...metadata }
         };
 
     } catch (error) {
