@@ -20,11 +20,11 @@ const parseMRZ = (text: string): Partial<DocumentData> => {
         // MRZ lines are typically 30-44 chars and contain many '<'
         const cleanLine = line.replace(/\s/g, '').toUpperCase();
         // Check for MRZ pattern: P<XXX... or contains << sequence or line 2 pattern
-        const isMRZLine1 = cleanLine.startsWith('P<') || cleanLine.match(/^P.?[A-Z]{3}/);
-        const isMRZLine2 = cleanLine.match(/^[A-Z0-9]{9}[0-9][A-Z]{3}/); // Doc# + check + country
-        const hasAngleBrackets = (cleanLine.match(/</g) || []).length >= 5;
+        const isMRZLine1 = cleanLine.match(/^[PVI].?[A-Z0-9<]{3}/) || cleanLine.includes('<<');
+        const isMRZLine2 = cleanLine.match(/^[A-Z0-9<]{9}[0-9<][A-Z0-9<]{3}/); // Doc# + check + country
+        const hasAngleBrackets = (cleanLine.match(/</g) || []).length >= 2;
 
-        if (cleanLine.length >= 25 && (isMRZLine1 || isMRZLine2 || hasAngleBrackets)) {
+        if (cleanLine.length >= 20 && (isMRZLine1 || isMRZLine2 || hasAngleBrackets)) {
             console.log("Found MRZ candidate:", cleanLine.substring(0, 50));
             mrzLines.push(cleanLine);
         }
@@ -48,12 +48,16 @@ const parseMRZ = (text: string): Partial<DocumentData> => {
     let result: Partial<DocumentData> = {};
 
     // Parse Line 1
-    if (line1.startsWith('P<') || line1.startsWith('P ') || line1.match(/^P.?[A-Z]{3}/)) {
-        // Find where the country code starts (after P<)
-        let startIdx = line1.startsWith('P<') ? 2 : (line1.startsWith('P') ? 1 : 0);
-        const nameSection = line1.substring(startIdx);
-        const countryCode = nameSection.substring(0, 3).replace(/</g, '');
-        const nameParts = nameSection.substring(3).split('<<');
+    if (line1.match(/^[PVI]/)) {
+        // Find where the country code starts (after P and optional type char)
+        let startIdx = 2; // Default for P< or PC
+        if (line1.length > 2 && line1.charAt(1) !== '<' && !line1.match(/^[PVI][A-Z]/)) {
+            startIdx = 1; // Unlikely, but fallback if type char is omitted
+        }
+        
+        const countryCode = line1.substring(startIdx, startIdx + 3).replace(/</g, '');
+        const nameSection = line1.substring(startIdx + 3);
+        const nameParts = nameSection.split('<<');
 
         result.countryOfIssue = countryCode;
         result.surname = nameParts[0]?.replace(/</g, ' ').trim();
@@ -68,8 +72,8 @@ const parseMRZ = (text: string): Partial<DocumentData> => {
         // Nationality at positions 10-12
         result.nationality = line2.substring(10, 13).replace(/</g, '');
 
-        // DOB at positions 13-18 (YYMMDD)
-        const dobRaw = line2.substring(13, 19);
+        // DOB at positions 13-18 (YYMMDD) - apply basic OCR corrections to numbers
+        let dobRaw = line2.substring(13, 19).replace(/[OQA]/g, '0').replace(/[Il]/g, '1').replace(/[Z]/g, '2').replace(/[S]/g, '5');
         if (/^\d{6}$/.test(dobRaw)) {
             const year = parseInt(dobRaw.substring(0, 2));
             const fullYear = year > 50 ? 1900 + year : 2000 + year;
@@ -81,7 +85,7 @@ const parseMRZ = (text: string): Partial<DocumentData> => {
         result.sex = sexChar === 'M' ? 'Male' : (sexChar === 'F' ? 'Female' : undefined);
 
         // Expiry at positions 21-26 (YYMMDD)
-        const expRaw = line2.substring(21, 27);
+        let expRaw = line2.substring(21, 27).replace(/[OQA]/g, '0').replace(/[Il]/g, '1').replace(/[Z]/g, '2').replace(/[S]/g, '5');
         if (/^\d{6}$/.test(expRaw)) {
             const year = parseInt(expRaw.substring(0, 2));
             const fullYear = year > 50 ? 1900 + year : 2000 + year;

@@ -5,6 +5,7 @@ import DeadManSwitch from './components/DeadManSwitch';
 import WillWizard from './components/WillWizard';
 import Dashboard from './components/Dashboard';
 import NotificationCenter from './components/NotificationCenter';
+import NotificationsConfig from './components/NotificationsConfig';
 import { AppView, DocumentData, DeadManSwitchConfig, DocType, NotificationSettings } from './types';
 
 // Mock initial data
@@ -115,7 +116,7 @@ const App = () => {
       case AppView.WILL_WIZARD:
         return <WillWizard onSaveWill={addDocument} />;
       case AppView.NOTIFICATIONS:
-        return <NotificationCenter settings={notificationSettings} onUpdateSettings={setNotificationSettings} />;
+        return <NotificationsConfig />;
       default:
         return <div className="text-white">View not found</div>;
     }

@@ -1,6 +1,6 @@
 import React, { ReactNode } from 'react';
 import { AppView } from '../types';
-import { ShieldCheck, FileText, HeartPulse, LayoutDashboard } from './Icons';
+import { ShieldCheck, FileText, HeartPulse, LayoutDashboard, Bell } from './Icons';
 
 interface LayoutProps {
   children: ReactNode;
@@ -14,6 +14,7 @@ const Layout: React.FC<LayoutProps> = ({ children, currentView, setView }) => {
     { view: AppView.VAULT, label: 'Document Vault', icon: <FileText className="w-5 h-5" /> },
     { view: AppView.WILL_WIZARD, label: 'Legacy & Will', icon: <ShieldCheck className="w-5 h-5" /> },
     { view: AppView.DEAD_MAN_SWITCH, label: 'Dead Man Switch', icon: <HeartPulse className="w-5 h-5" /> },
+    { view: AppView.NOTIFICATIONS, label: 'Notifications', icon: <Bell className="w-5 h-5" /> },
   ];
 
   return (

@@ -5,3 +5,6 @@ paddlepaddle
 paddleocr
 numpy
 opencv-python
+easyocr
+pdfplumber
+pymupdf

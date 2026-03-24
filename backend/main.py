@@ -107,24 +107,66 @@ async def analyze_document(
         mrz_full_text = ""
         
         if is_passport:
-            print("Passport detected - using MRZ-ONLY fast path...", flush=True)
-            # Crop bottom 30% for MRZ
-            mrz_h_start = int(h * 0.70)
-            mrz_crop = img[mrz_h_start:h, 0:w]
+            print("Passport detected - using rotation-aware MRZ path...", flush=True)
             
-            # Resize to optimal width (1400px max)
-            target_w = min(1400, w)
-            ratio = target_w / w
-            mrz_crop = cv2.resize(mrz_crop, (target_w, int(mrz_crop.shape[0] * ratio)), interpolation=cv2.INTER_CUBIC)
+            best_mrz_text = ""
+            best_rotation = 0
+            best_score = -1
+            best_mrz_gray = None
+            best_img = img
+
+            # Try to find the MRZ in 4 orientations
+            for rot_angle in [0, 90, 180, 270]:
+                curr_img = img
+                if rot_angle == 90:
+                    curr_img = cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE)
+                elif rot_angle == 180:
+                    curr_img = cv2.rotate(img, cv2.ROTATE_180)
+                elif rot_angle == 270:
+                    curr_img = cv2.rotate(img, cv2.ROTATE_90_COUNTERCLOCKWISE)
+
+                curr_h, curr_w = curr_img.shape[:2]
+
+                # Crop bottom 30% for MRZ in current orientation
+                mrz_h_start = int(curr_h * 0.70)
+                mrz_crop = curr_img[mrz_h_start:curr_h, 0:curr_w]
+                
+                # Resize to optimal width (1400px max)
+                target_w = min(1400, curr_w)
+                ratio = target_w / curr_w
+                mrz_crop = cv2.resize(mrz_crop, (target_w, int(mrz_crop.shape[0] * ratio)), interpolation=cv2.INTER_CUBIC)
+                
+                # Convert to grayscale for better OCR
+                mrz_gray = cv2.cvtColor(mrz_crop, cv2.COLOR_BGR2GRAY)
+                
+                # Run OCR. In EasyOCR, we can pass the numpy array directly.
+                mrz_results = reader.readtext(mrz_gray)
+                mrz_raw_text = [item[1] for item in mrz_results]
+                mrz_text_candidate = "\n".join(mrz_raw_text).upper()
+                
+                # Score this candidate: MRZ lines usually have '<' chars
+                score = mrz_text_candidate.count('<')
+                if score > best_score:
+                    best_score = score
+                    best_mrz_text = mrz_text_candidate
+                    best_rotation = rot_angle
+                    best_mrz_gray = mrz_gray
+                    best_img = curr_img
+                
+                print(f"Rotation {rot_angle}°: Score {score} (< count)", flush=True)
+                
+                # Break early if it looks like a very solid MRZ
+                if score >= 10:
+                    break
+
+            print(f"Optimal rotation found: {best_rotation}° with score {best_score}", flush=True)
             
-            # Convert to grayscale for better OCR
-            mrz_gray = cv2.cvtColor(mrz_crop, cv2.COLOR_BGR2GRAY)
-            cv2.imwrite(mrz_debug_path, mrz_gray)
+            # Save the correctly rotated best crop and best full image for debugging/preview
+            if best_mrz_gray is not None:
+                cv2.imwrite(mrz_debug_path, best_mrz_gray)
+            cv2.imwrite(debug_image_path, best_img)
             
-            # OCR ONLY on the small MRZ zone - this is FAST
-            mrz_results = reader.readtext(mrz_debug_path)
-            mrz_raw_text = [item[1] for item in mrz_results]
-            mrz_full_text = "\n".join(mrz_raw_text)
+            mrz_full_text = best_mrz_text
             
             print(f"MRZ extraction complete. Found {len(mrz_full_text)} chars.", flush=True)
             

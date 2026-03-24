@@ -133,19 +133,83 @@ const AddressFields: React.FC<{
     prefix: string;
     data: { addressLine1: string; addressLine2?: string; townCity: string; county?: string; postcode: string };
     onChange: (field: string, value: string) => void;
-}> = ({ prefix, data, onChange }) => (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="md:col-span-2">
-            <TextInput label="Address Line 1" value={data.addressLine1} onChange={v => onChange('addressLine1', v)} required />
+}> = ({ prefix, data, onChange }) => {
+    const [postcodeSearch, setPostcodeSearch] = useState('');
+    const [isLoading, setIsLoading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    const lookupPostcode = async () => {
+        if (!postcodeSearch) return;
+        setIsLoading(true);
+        setError(null);
+        try {
+            const response = await fetch(`https://api.postcodes.io/postcodes/${postcodeSearch.trim()}`);
+            const result = await response.json();
+            if (response.ok && result.status === 200) {
+                const { admin_district, admin_county, admin_ward, region } = result.result;
+                onChange('townCity', admin_district || admin_ward || '');
+                onChange('county', admin_county || region || '');
+                onChange('postcode', result.result.postcode);
+                setError(null);
+            } else {
+                throw new Error(result.error || 'Could not find details for this postcode.');
+            }
+        } catch (err: any) {
+            setError(err.message || 'An error occurred during lookup.');
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    return (
+        <div className="space-y-4">
+            {/* Quick Lookup */}
+            <div className="bg-slate-800/50 p-4 rounded-lg border border-slate-700 mb-4">
+                <label className="block text-sm font-medium text-slate-300 mb-2">Quick Lookup (Optional)</label>
+                <div className="flex gap-2">
+                    <input
+                        type="text"
+                        placeholder="Search Postcode..."
+                        value={postcodeSearch}
+                        onChange={(e) => setPostcodeSearch(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                                e.preventDefault();
+                                lookupPostcode();
+                            }
+                        }}
+                        className="flex-1 bg-slate-900 border border-slate-700 rounded-lg p-3 text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    />
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.preventDefault();
+                            lookupPostcode();
+                        }}
+                        disabled={isLoading || !postcodeSearch}
+                        className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-6 py-3 rounded-lg font-medium transition-colors"
+                    >
+                        {isLoading ? '...' : 'Find'}
+                    </button>
+                </div>
+                {error && <p className="text-red-400 text-sm mt-2">{error}</p>}
+                <p className="text-slate-400 text-xs mt-2">Finds City and County automatically. You will need to type your street address.</p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="md:col-span-2">
+                    <TextInput label="Address Line 1" value={data.addressLine1} onChange={v => onChange('addressLine1', v)} required />
+                </div>
+                <div className="md:col-span-2">
+                    <TextInput label="Address Line 2" value={data.addressLine2 || ''} onChange={v => onChange('addressLine2', v)} />
+                </div>
+                <TextInput label="Town/City" value={data.townCity} onChange={v => onChange('townCity', v)} required />
+                <TextInput label="County" value={data.county || ''} onChange={v => onChange('county', v)} />
+                <TextInput label="Postcode" value={data.postcode} onChange={v => onChange('postcode', v)} required placeholder="e.g. SW1A 1AA" />
+            </div>
         </div>
-        <div className="md:col-span-2">
-            <TextInput label="Address Line 2" value={data.addressLine2 || ''} onChange={v => onChange('addressLine2', v)} />
-        </div>
-        <TextInput label="Town/City" value={data.townCity} onChange={v => onChange('townCity', v)} required />
-        <TextInput label="County" value={data.county || ''} onChange={v => onChange('county', v)} />
-        <TextInput label="Postcode" value={data.postcode} onChange={v => onChange('postcode', v)} required placeholder="e.g. SW1A 1AA" />
-    </div>
-);
+    );
+};
 
 // Error display
 const ErrorList: React.FC<{ errors: string[] }> = ({ errors }) => {
