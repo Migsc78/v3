@@ -4,7 +4,6 @@ import Vault from './components/Vault';
 import DeadManSwitch from './components/DeadManSwitch';
 import WillWizard from './components/WillWizard';
 import Dashboard from './components/Dashboard';
-import NotificationCenter from './components/NotificationCenter';
 import NotificationsConfig from './components/NotificationsConfig';
 import { AppView, DocumentData, DeadManSwitchConfig, DocType, NotificationSettings } from './types';
 

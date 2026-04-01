@@ -1,5 +1,62 @@
 import { DocumentData, DocType } from "../types";
 
+const BACKEND_UNAVAILABLE_MESSAGE =
+    "Local OCR backend is unavailable on http://127.0.0.1:8000. Start it with `npm run backend` or `npm run dev`.";
+
+const PASSPORT_NATIONALITY_LABELS: Record<string, string> = {
+    ZAF: "South Africa",
+};
+
+const normalizePassportCountryCode = (value?: string): string | undefined => {
+    if (!value) return undefined;
+
+    const cleaned = value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!cleaned) return undefined;
+
+    const substitutions: Record<string, string> = {
+        "0": "O",
+        "1": "I",
+        "2": "Z",
+        "5": "S",
+        "6": "G",
+        "8": "B",
+    };
+
+    const normalized = cleaned
+        .slice(0, 3)
+        .split("")
+        .map((char) => substitutions[char] || char)
+        .join("");
+
+    return normalized || undefined;
+};
+
+const formatPassportNationality = (value?: string): string | undefined => {
+    const normalizedCode = normalizePassportCountryCode(value);
+    if (!normalizedCode) return value;
+    return PASSPORT_NATIONALITY_LABELS[normalizedCode] || normalizedCode;
+};
+
+const extractBackendErrorMessage = (rawBody: string): string | null => {
+    const trimmed = rawBody.trim();
+    if (!trimmed) return null;
+
+    try {
+        const parsed = JSON.parse(trimmed);
+        if (typeof parsed?.detail === "string" && parsed.detail.trim()) return parsed.detail.trim();
+        if (typeof parsed?.error === "string" && parsed.error.trim()) return parsed.error.trim();
+        if (typeof parsed?.message === "string" && parsed.message.trim()) return parsed.message.trim();
+    } catch {
+        // Fall back to plain-text heuristics below.
+    }
+
+    if (/ECONNREFUSED|proxy error|127\.0\.0\.1:8000|connect ECONNREFUSED/i.test(trimmed)) {
+        return BACKEND_UNAVAILABLE_MESSAGE;
+    }
+
+    return trimmed.slice(0, 240);
+};
+
 /**
  * Parses Machine Readable Zone (MRZ) from passport OCR text.
  * TD3 Format (Passports): 2 lines, 44 chars each.
@@ -55,7 +112,7 @@ const parseMRZ = (text: string): Partial<DocumentData> => {
             startIdx = 1; // Unlikely, but fallback if type char is omitted
         }
         
-        const countryCode = line1.substring(startIdx, startIdx + 3).replace(/</g, '');
+        const countryCode = normalizePassportCountryCode(line1.substring(startIdx, startIdx + 3).replace(/</g, ''));
         const nameSection = line1.substring(startIdx + 3);
         const nameParts = nameSection.split('<<');
 
@@ -70,7 +127,7 @@ const parseMRZ = (text: string): Partial<DocumentData> => {
         result.documentNumber = line2.substring(0, 9).replace(/</g, '');
 
         // Nationality at positions 10-12
-        result.nationality = line2.substring(10, 13).replace(/</g, '');
+        result.nationality = formatPassportNationality(line2.substring(10, 13).replace(/</g, ''));
 
         // DOB at positions 13-18 (YYMMDD) - apply basic OCR corrections to numbers
         let dobRaw = line2.substring(13, 19).replace(/[OQA]/g, '0').replace(/[Il]/g, '1').replace(/[Z]/g, '2').replace(/[S]/g, '5');
@@ -127,10 +184,17 @@ export const extractDocumentData = async (base64Image: string, mimeType: string,
         });
 
         if (!response.ok) {
-            throw new Error(`Backend error: ${response.statusText}`);
+            const errorBody = await response.text();
+            const backendMessage = extractBackendErrorMessage(errorBody);
+            throw new Error(
+                backendMessage || `Backend error (${response.status}): ${response.statusText || 'Request failed'}`
+            );
         }
 
         const data = await response.json();
+        if (data?.error) {
+            throw new Error(String(data.error));
+        }
         const cleanText = data.raw_text || "";
         const isOptimized = data.is_optimized_mrz;
 
@@ -175,6 +239,7 @@ export const extractDocumentData = async (base64Image: string, mimeType: string,
         let countryOfIssue = mrzData.countryOfIssue;
         let nationality = mrzData.nationality;
         let sex = mrzData.sex;
+        let placeOfBirth: string | undefined;
 
         const metadata: any = {};
 
@@ -297,9 +362,10 @@ export const extractDocumentData = async (base64Image: string, mimeType: string,
             dateOfBirth,
             issueDate: specialized.issueDate || issueDate,
             expiryDate: specialized.expiryDate || expiryDate,
-            countryOfIssue,
-            nationality,
-            sex,
+            countryOfIssue: specialized.countryOfIssue || countryOfIssue,
+            nationality: specialized.nationality || nationality,
+            sex: specialized.sex || sex,
+            placeOfBirth: specialized.placeOfBirth || placeOfBirth,
             extractedText: cleanText,
             summary,
             imageUrl: finalImageUrl,
@@ -308,12 +374,14 @@ export const extractDocumentData = async (base64Image: string, mimeType: string,
 
     } catch (error) {
         console.error("Local Backend OCR Failed:", error);
-        return {
-            title: "New Document",
-            type: DocType.OTHER,
-            extractedText: "",
-            summary: "Scanning failed. Please enter details manually."
-        };
+        if (error instanceof Error) {
+            if (/Failed to fetch|NetworkError/i.test(error.message)) {
+                throw new Error(BACKEND_UNAVAILABLE_MESSAGE);
+            }
+            throw error;
+        }
+
+        throw new Error("Document scanning failed. Please try again.");
     }
 };
 

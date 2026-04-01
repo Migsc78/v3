@@ -4,9 +4,11 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "backend": "cd backend && ..\\.venv\\Scripts\\python.exe -m uvicorn main:app --reload --host 0.0.0.0 --port 8000",
-    "start": "concurrently \"npm run dev\" \"npm run backend\"",
+    "dev": "concurrently \"npm run dev:frontend\" \"npm run dev:backend\"",
+    "dev:frontend": "vite",
+    "dev:backend": "cmd /c \"set PYTHONIOENCODING=utf-8 && cd backend && ..\\.venv311\\Scripts\\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000\"",
+    "backend": "npm run dev:backend",
+    "start": "npm run dev",
     "build": "vite build",
     "preview": "vite preview"
   },

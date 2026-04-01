@@ -122,7 +122,7 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
 
             onAddDocument(newDoc);
         } catch (err) {
-            setUploadError("Failed to upload and process document. Please try again.");
+            setUploadError(err instanceof Error ? err.message : "Failed to upload and process document. Please try again.");
             console.error(err);
         } finally {
             setIsUploading(false);
@@ -264,6 +264,11 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
                         accept="image/*,.pdf"
                         onChange={handleFileUpload}
                     />
+                    {uploadError && (
+                        <div className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+                            {uploadError}
+                        </div>
+                    )}
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-2 custom-scrollbar space-y-2">
@@ -466,6 +471,7 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
                                             { label: 'Document Number', fieldName: 'documentNumber', value: selectedDoc.documentNumber },
                                             { label: 'Nationality', fieldName: 'nationality', value: selectedDoc.nationality },
                                             { label: 'Date of Birth', fieldName: 'dateOfBirth', value: selectedDoc.dateOfBirth, isDate: true },
+                                            { label: 'Place of Birth', fieldName: 'placeOfBirth', value: selectedDoc.placeOfBirth },
                                             { label: 'Expiry Date', fieldName: 'expiryDate', value: selectedDoc.expiryDate, isDate: true },
                                             { label: 'Issue Date', fieldName: 'issueDate', value: selectedDoc.issueDate, isDate: true },
                                             { label: 'Country of Issue', fieldName: 'countryOfIssue', value: selectedDoc.countryOfIssue },
