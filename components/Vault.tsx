@@ -521,20 +521,44 @@ const Vault: React.FC<VaultProps> = ({ documents, onAddDocument, onDeleteDocumen
                                 {selectedDoc.type === DocType.INSURANCE && (
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                         {[
+                                            { label: 'Insurance Type', fieldName: 'insuranceType', value: selectedDoc.metadata?.insuranceType },
+                                            { label: 'Insurer', fieldName: 'insurer', value: selectedDoc.metadata?.insurer || selectedDoc.metadata?.provider || selectedDoc.title },
+                                            { label: 'Product Name', fieldName: 'productName', value: selectedDoc.metadata?.productName },
                                             { label: 'Policy Number', fieldName: 'documentNumber', value: selectedDoc.documentNumber },
-                                            { label: 'Provider', fieldName: 'provider', value: selectedDoc.metadata?.provider || selectedDoc.title },
-                                            { label: 'Commencement Date', fieldName: 'commencementDate', value: selectedDoc.metadata?.commencementDate },
-                                            { label: 'Expiry/Renewal', fieldName: 'expiryDate', value: selectedDoc.expiryDate },
+                                            { label: 'Policy Status', fieldName: 'policyStatus', value: selectedDoc.metadata?.policyStatus },
+                                            { label: 'Policyholder', fieldName: 'policyholder', value: selectedDoc.metadata?.policyholder },
+                                            { label: 'Insured Persons', fieldName: 'insuredPersons', value: selectedDoc.metadata?.insuredPersons?.join(', ') },
+                                            { label: 'Beneficiaries', fieldName: 'beneficiaries', value: selectedDoc.metadata?.beneficiaries },
+                                            { label: 'Premium Amount', fieldName: 'premiumAmount', value: selectedDoc.metadata?.premiumAmount },
+                                            { label: 'Premium Frequency', fieldName: 'premiumFrequency', value: selectedDoc.metadata?.premiumFrequency },
+                                            { label: 'Cover Limit', fieldName: 'coverLimit', value: selectedDoc.metadata?.coverLimit },
+                                            { label: 'Excess', fieldName: 'excess', value: selectedDoc.metadata?.excess },
+                                            { label: 'Effective Date', fieldName: 'commencementDate', value: selectedDoc.metadata?.commencementDate || selectedDoc.issueDate },
+                                            { label: 'Renewal Date', fieldName: 'renewalDate', value: selectedDoc.metadata?.renewalDate },
+                                            { label: 'Expiry Date', fieldName: 'expiryDate', value: selectedDoc.expiryDate },
                                             { label: 'Policy Type', fieldName: 'policyType', value: selectedDoc.metadata?.policyType },
                                             { label: 'Coverage Type', fieldName: 'coverageType', value: selectedDoc.metadata?.coverageType },
+                                            { label: 'Cover Summary', fieldName: 'coverSummary', value: selectedDoc.metadata?.coverSummary?.join(', ') },
+                                            { label: 'Top Exclusions', fieldName: 'topExclusions', value: selectedDoc.metadata?.topExclusions?.join(', ') },
+                                            { label: 'Add-ons / Riders', fieldName: 'addOnsOrRiders', value: selectedDoc.metadata?.addOnsOrRiders?.join(', ') },
                                         ].map((field) => (
                                             <div key={field.fieldName} className="bg-slate-950 p-4 rounded-xl border border-slate-800 hover:border-slate-700 transition group relative">
                                                 <div className="text-xs text-slate-500 uppercase font-bold mb-1">{field.label}</div>
                                                 {isEditMode && editedDoc ? (
                                                     <input
                                                         type="text"
-                                                        value={(editedDoc[field.fieldName as keyof DocumentData] as string) || ''}
-                                                        onChange={(e) => setEditedDoc({ ...editedDoc, [field.fieldName]: e.target.value })}
+                                                        value={(field.value as string) || ''}
+                                                        onChange={(e) => {
+                                                            const nextValue = e.target.value;
+                                                            if (field.fieldName === 'documentNumber' || field.fieldName === 'expiryDate') {
+                                                                setEditedDoc({ ...editedDoc, [field.fieldName]: nextValue });
+                                                            } else {
+                                                                setEditedDoc({
+                                                                    ...editedDoc,
+                                                                    metadata: { ...(editedDoc.metadata || {}), [field.fieldName]: nextValue }
+                                                                });
+                                                            }
+                                                        }}
                                                         className="w-full bg-slate-900 border border-blue-500/50 rounded px-2 py-1 text-white text-lg font-mono focus:outline-none"
                                                     />
                                                 ) : (

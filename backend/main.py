@@ -603,6 +603,209 @@ def split_people(value: str | None) -> list[str] | None:
     return cleaned or None
 
 
+def normalize_insurance_type(text: str) -> str:
+    lower_text = text.lower()
+    if re.search(r"\b(life insurance|term life|whole life|universal life|death benefit|sum assured|lives assured|beneficiar)\b", lower_text):
+        return "life"
+    if re.search(r"\b(motor insurance|car insurance|vehicle insurance|named driver|third party|comprehensive cover)\b", lower_text):
+        return "motor"
+    if re.search(r"\b(travel insurance|trip cancellation|baggage cover|medical expenses abroad|single trip|annual multi.?trip)\b", lower_text):
+        return "travel"
+    if re.search(r"\b(home insurance|household insurance|buildings insurance|contents insurance)\b", lower_text):
+        return "home"
+    if re.search(r"\b(health insurance|private medical|medical insurance|hospital cover|healthcare plan)\b", lower_text):
+        return "health"
+    if re.search(r"\b(pet insurance|veterinary fees|vet fees)\b", lower_text):
+        return "pet"
+    return "other"
+
+
+def extract_match_group(pattern: str, text: str, group: int = 1, flags: int = re.I) -> str | None:
+    match = re.search(pattern, text, flags)
+    if not match:
+        return None
+    return normalize_spaces(match.group(group))
+
+
+def format_decimal_text(value: str | None) -> str | None:
+    parsed = parse_money_value(value)
+    if parsed is None:
+        return normalize_spaces(value)
+    return f"{parsed:,.2f}"
+
+
+def extract_insurance_cover_summary(text: str, insurance_type: str) -> list[str]:
+    lower_text = text.lower()
+    summary: list[str] = []
+
+    keyword_map = {
+        "life": [
+            ("death benefit", r"\bdeath benefit\b|\bsum assured\b"),
+            ("terminal illness", r"\bterminal illness\b"),
+            ("critical illness", r"\bcritical illness\b"),
+            ("waiver of premium", r"\bwaiver of premium\b"),
+        ],
+        "motor": [
+            ("comprehensive cover", r"\bcomprehensive\b"),
+            ("third party liability", r"\bthird party\b"),
+            ("windscreen cover", r"\bwindscreen\b"),
+            ("breakdown cover", r"\bbreakdown\b"),
+        ],
+        "travel": [
+            ("medical expenses", r"\bmedical expenses\b"),
+            ("trip cancellation", r"\bcancell?ation\b"),
+            ("baggage cover", r"\bbaggage\b"),
+            ("personal liability", r"\bpersonal liability\b"),
+        ],
+        "home": [
+            ("buildings cover", r"\bbuildings\b"),
+            ("contents cover", r"\bcontents\b"),
+            ("accidental damage", r"\baccidental damage\b"),
+            ("personal possessions", r"\bpersonal possessions\b"),
+        ],
+        "health": [
+            ("hospital cover", r"\bhospital\b"),
+            ("outpatient cover", r"\boutpatient\b"),
+            ("diagnostics", r"\bdiagnostic\b"),
+            ("specialist treatment", r"\bspecialist\b"),
+        ],
+        "pet": [
+            ("veterinary fees", r"\bveterinary fees\b|\bvet fees\b"),
+            ("accident cover", r"\baccident\b"),
+            ("illness cover", r"\billness\b"),
+            ("third party liability", r"\bthird party liability\b"),
+        ],
+    }
+
+    for label, pattern in keyword_map.get(insurance_type, []):
+        if re.search(pattern, lower_text):
+            summary.append(label)
+
+    return summary[:4]
+
+
+def extract_insurance_top_exclusions(text: str) -> list[str]:
+    exclusions: list[str] = []
+    explicit = re.search(r"(?:main\s+)?exclusions?[:\s]+(.{10,220})", text, re.I)
+    if explicit:
+        candidates = re.split(r"/|,|;|\n", explicit.group(1))
+        exclusions.extend(normalize_spaces(candidate) for candidate in candidates if normalize_spaces(candidate))
+
+    lower_text = text.lower()
+    fallback_keywords = [
+        ("pre-existing conditions", r"\bpre-existing conditions?\b"),
+        ("wear and tear", r"\bwear and tear\b"),
+        ("non-disclosure may affect claims", r"\bnon-?disclosure\b"),
+        ("unattended baggage", r"\bunattended baggage\b"),
+        ("driving other vehicles restrictions", r"\bdriving other cars\b"),
+    ]
+    for label, pattern in fallback_keywords:
+        if re.search(pattern, lower_text):
+            exclusions.append(label)
+
+    deduped: list[str] = []
+    seen = set()
+    for item in exclusions:
+        normalized = item.lower()
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        deduped.append(item)
+    return deduped[:4]
+
+
+def extract_insurance_summary_metadata(text: str) -> dict:
+    insurance_type = normalize_insurance_type(text)
+    lower_text = text.lower()
+
+    known_insurers = [
+        "Aviva",
+        "AXA",
+        "Allianz",
+        "Bupa",
+        "Vitality",
+        "Legal & General",
+        "Prudential",
+        "Coverwise",
+        "Admiral",
+        "Direct Line",
+        "LV=",
+        "Zurich",
+    ]
+
+    insurer = extract_match_group(r"(?:insurer|provider|underwritten by|issued by)[:\s]+([A-Za-z&=\-' ]{2,80})", text)
+    if not insurer:
+        for known in known_insurers:
+            if known.lower() in lower_text:
+                insurer = known
+                break
+
+    product_name = (
+        extract_match_group(r"(?:product name|plan name|scheme name|policy name)[:\s]+([A-Za-z0-9&()\/,\- '.]{3,80})", text)
+        or extract_match_group(r"(?:policy type|product type)[:\s]+([A-Za-z0-9&()\/,\- '.]{3,80})", text)
+    )
+    policy_type = extract_match_group(r"(?:policy type|product type)[:\s]+([A-Za-z0-9&()\/,\- '.]{3,80})", text)
+    policy_number = (
+        extract_match_group(r"policy\s*(?:no|number)?[\s:#]+([A-Z0-9/-]{5,24})", text)
+        or extract_match_group(r"(?:certificate|reference|account|member)\s*(?:no|number|id)?[\s:#]+([A-Z0-9/-]{5,24})", text)
+    )
+    policyholder = (
+        extract_match_group(r"(?:policyholder|policy holder|policy owner|owner|member)[:\s]+([A-Za-z ,.'&-]{3,120})", text)
+        or extract_match_group(r"(?:customer name|insured name)[:\s]+([A-Za-z ,.'&-]{3,120})", text)
+    )
+    insured_people = (
+        split_people(extract_match_group(r"(?:lives assured|insured persons?|persons insured|travellers covered|named drivers)[:\s]+([A-Za-z0-9 ,.'&/-]{3,180})", text))
+        or ([policyholder] if policyholder and insurance_type in {"life", "health", "travel"} else None)
+    )
+    beneficiaries = split_people(extract_match_group(r"(?:beneficiaries?|beneficiary)[:\s]+([A-Za-z0-9 ,.'&-]{3,180})", text))
+    broker = extract_match_group(r"(?:broker|intermediary|agent|adviser)[:\s]+([A-Za-z0-9 ,.'&()-]{3,120})", text)
+
+    premium_amount = format_decimal_text(extract_match_group(r"(?:premium(?: amount)?|total premium|premium due)[:\s]*(?:[£$€])?\s*([\d,]+(?:\.\d{1,2})?)", text))
+    premium_frequency = extract_match_group(r"\b(monthly|quarterly|semi-annual|annual|single)\b", text)
+    cover_limit = format_decimal_text(
+        extract_match_group(r"(?:sum assured|sum insured|cover(?:age)? amount|coverage amount|limit of indemnity|death benefit)[:\s]*(?:[£$€])?\s*([\d,]+(?:\.\d{1,2})?)", text)
+    )
+    excess = format_decimal_text(
+        extract_match_group(r"(?:policy excess|excess|deductible|co-?pay)[:\s]*(?:[£$€])?\s*([\d,]+(?:\.\d{1,2})?)", text)
+    )
+
+    effective_date = extract_match_group(r"(?:effective date|start date|commences?|cover from|valid from)[:\s]+(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4})", text)
+    renewal_date = extract_match_group(r"(?:renewal date|renews on|renewable from)[:\s]+(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4})", text)
+    expiry_date = extract_match_group(r"(?:expiry date|expires?|end date|valid to|valid until|term end date)[:\s]+(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4})", text)
+
+    add_ons = split_people(
+        extract_match_group(r"(?:riders?|selected riders?|optional extras?|add-?ons?)[:\s]+([A-Za-z0-9 ,.'&/-]{3,220})", text)
+    )
+    cover_summary = extract_insurance_cover_summary(text, insurance_type)
+    top_exclusions = extract_insurance_top_exclusions(text)
+
+    metadata = {
+        "insuranceType": insurance_type,
+        "insurer": insurer,
+        "productName": product_name,
+        "policyType": policy_type,
+        "policyNumber": policy_number,
+        "policyStatus": detect_policy_status(text).value,
+        "policyholder": policyholder,
+        "insuredPersons": insured_people,
+        "beneficiaries": ", ".join(beneficiaries) if beneficiaries else None,
+        "brokerOrIntermediary": broker,
+        "premiumAmount": premium_amount,
+        "premiumFrequency": premium_frequency.lower() if premium_frequency else None,
+        "coverLimit": cover_limit,
+        "excess": excess,
+        "commencementDate": effective_date,
+        "renewalDate": renewal_date,
+        "expiryDate": expiry_date,
+        "coverageType": insurance_type if insurance_type != "other" else None,
+        "coverSummary": cover_summary or None,
+        "topExclusions": top_exclusions or None,
+        "addOnsOrRiders": add_ons,
+    }
+
+    return {key: value for key, value in metadata.items() if value not in (None, "", [])}
+
+
 def make_field(value, confidence: float, source: EvidenceSource, evidence_text: str | None = None):
     evidence = []
     if evidence_text:
@@ -1149,6 +1352,25 @@ def run_specialized_extraction(
     lower_text = text.lower()
     
     if doc_type in ["Insurance Policy", "Life Insurance", "Insurance"]:
+        insurance_metadata = extract_insurance_summary_metadata(text)
+        if insurance_metadata.get("insurer"):
+            fields["surname"] = insurance_metadata["insurer"]
+        if insurance_metadata.get("policyholder"):
+            fields["firstName"] = insurance_metadata["policyholder"]
+        if insurance_metadata.get("productName"):
+            fields["title"] = insurance_metadata["productName"]
+        if insurance_metadata.get("policyNumber"):
+            fields["documentNumber"] = insurance_metadata["policyNumber"]
+        if insurance_metadata.get("commencementDate"):
+            fields["issueDate"] = insurance_metadata["commencementDate"]
+        expiry_date = insurance_metadata.get("renewalDate") or extract_match_group(
+            r"(?:expiry date|expires?|end date|valid to|valid until|term end date)[:\s]+(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4})",
+            text,
+        )
+        if expiry_date:
+            fields["expiryDate"] = expiry_date
+        fields["metadata"] = insurance_metadata
+        return fields
         # Insurer
         known_insurers = ["coverwise", "aviva", "axa", "allianz", "bupa", "vitality", "legal & general", "prudential"]
         for insurer in known_insurers:

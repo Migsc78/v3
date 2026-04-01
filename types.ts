@@ -37,10 +37,25 @@ export interface DocumentData {
   isSigned?: boolean;
   metadata?: {
     // Insurance
+    insuranceType?: string;
+    insurer?: string;
+    productName?: string;
+    policyStatus?: string;
+    policyholder?: string;
+    insuredPersons?: string[];
     coverageType?: string;
     commencementDate?: string;
     policyType?: string;
     provider?: string;
+    brokerOrIntermediary?: string;
+    premiumAmount?: string;
+    premiumFrequency?: string;
+    coverLimit?: string;
+    excess?: string;
+    renewalDate?: string;
+    coverSummary?: string[];
+    topExclusions?: string[];
+    addOnsOrRiders?: string[];
     // Will
     executor?: string;
     beneficiaries?: string;

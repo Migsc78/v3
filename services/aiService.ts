@@ -37,6 +37,15 @@ const formatPassportNationality = (value?: string): string | undefined => {
     return PASSPORT_NATIONALITY_LABELS[normalizedCode] || normalizedCode;
 };
 
+const titleCaseWords = (value?: string): string | undefined => {
+    if (!value) return undefined;
+    return value
+        .split(/[\s_-]+/)
+        .filter(Boolean)
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+        .join(" ");
+};
+
 const extractBackendErrorMessage = (rawBody: string): string | null => {
     const trimmed = rawBody.trim();
     if (!trimmed) return null;
@@ -343,18 +352,31 @@ export const extractDocumentData = async (base64Image: string, mimeType: string,
             if (givenMatch) firstName = givenMatch[1];
         }
 
-        // Generate Summary
-        const summary = `${type} - ${firstName || surname || metadata.provider || ''}`.trim() || `Scanned ${type}`;
-
         // Use rendered preview from backend if available (for PDFs)
         // FORCE using the uploaded image for preview if not PDF to avoid generic icons unless backend explicitly sent a preview
         const finalImageUrl = (mimeType === 'application/pdf' && data.preview_image) ? data.preview_image : `data:${mimeType};base64,${base64Image}`;
 
         // Specialized fields from targeted analysis
         const specialized = data.specialized_fields || {};
+        const mergedMetadata = { ...metadata, ...(specialized.metadata || {}) };
+
+        const insuranceDisplay =
+            type === DocType.INSURANCE
+                ? mergedMetadata.productName || mergedMetadata.insurer || mergedMetadata.provider || titleCaseWords(mergedMetadata.insuranceType)
+                : undefined;
+
+        // Generate Summary
+        const summary =
+            type === DocType.INSURANCE
+                ? [
+                    insuranceDisplay,
+                    mergedMetadata.policyStatus ? `Status: ${titleCaseWords(mergedMetadata.policyStatus)}` : undefined,
+                    mergedMetadata.premiumAmount ? `${mergedMetadata.premiumAmount}${mergedMetadata.premiumFrequency ? ` / ${mergedMetadata.premiumFrequency}` : ''}` : undefined,
+                ].filter(Boolean).join(' | ') || `Scanned ${type}`
+                : `${type} - ${firstName || surname || metadata.provider || ''}`.trim() || `Scanned ${type}`;
 
         return {
-            title: `${type} Scan`,
+            title: insuranceDisplay || specialized.title || `${type} Scan`,
             type,
             firstName: specialized.firstName || firstName,
             surname: specialized.surname || surname,
@@ -369,7 +391,7 @@ export const extractDocumentData = async (base64Image: string, mimeType: string,
             extractedText: cleanText,
             summary,
             imageUrl: finalImageUrl,
-            metadata: { ...(specialized.metadata || {}), ...metadata }
+            metadata: mergedMetadata
         };
 
     } catch (error) {
